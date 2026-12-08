@@ -1,0 +1,10 @@
+packages:
+  IHaskell
+  inline-r
+
+-- Build all tests by default
+tests: True
+
+-- Show test output by default
+test-show-details: direct
+
