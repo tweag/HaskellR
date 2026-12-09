@@ -8,3 +8,6 @@ tests: True
 -- Show test output by default
 test-show-details: direct
 
+allow-newer:
+  -- https://github.com/fumieval/deriving-aeson/issues/27
+  deriving-aeson:aeson

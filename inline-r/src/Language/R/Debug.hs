@@ -29,7 +29,7 @@ import Foreign.Storable
 import Language.R.Globals as H
 import Language.R.HExp
 
-import Data.Complex
+import Data.Complex (Complex(..))
 import System.IO.Unsafe ( unsafePerformIO )
 
 import Data.Aeson as A
@@ -50,10 +50,6 @@ instance ToJSON SEXPInfo where
       , "debug" .= R.infoDebug x
       ]
 
-instance ToJSON a => ToJSON (Complex a) where
-  toJSON (x :+ y) =
-    object ["Re" .= x, "Im" .= y]
-
 instance ToJSON (SEXP s a) where
   toJSON x =
       object
@@ -65,6 +61,10 @@ instance ToJSON (SEXP s a) where
       vector :: (IsVector a, ToJSON (Vector.ElemRep V a), Storable (Vector.ElemRep V a))
              => Vector.Vector a (Vector.ElemRep V a) -> V.Vector Value
       vector = V.fromList . map toJSON . Vector.toList -- XXX: do not use lists
+      -- Encoded locally rather than via a ToJSON instance: aeson >= 2.3.1
+      -- provides its own instance for Complex, with a different encoding.
+      complex :: Complex Double -> Value
+      complex (re :+ im) = object ["Re" .= re, "Im" .= im]
       ub = R.unsexp H.unboundValue
       nil = R.unsexp H.nilValue
       miss = R.unsexp H.missingArg
@@ -90,7 +90,7 @@ instance ToJSON (SEXP s a) where
       go (hexp -> Char v) = A.String (T.pack (Vector.toString v))
       go (hexp -> Int v) = A.Array (vector v)
       go (hexp -> Real v) = A.Array (vector v)
-      go (hexp -> Complex v) = A.Array (vector v)
+      go (hexp -> Complex v) = A.Array (V.fromList (map complex (Vector.toList v)))
       go (hexp -> Vector _ v) = A.Array (vector v)
 --  String    :: {-# UNPACK #-} !(Vector.Vector (SEXP (R.Vector Word8)))
 --            -> HExp (R.Vector (SEXP (R.Vector Word8)))
