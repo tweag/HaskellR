@@ -175,6 +175,7 @@ C.context (C.baseCtx <> rCtx)
 C.include "<Rinternals.h>"
 C.include "<stdlib.h>"
 C.include "<stdint.h>"
+C.include "missing_r.h"
 
 --------------------------------------------------------------------------------
 -- Generic accessor functions                                                 --
@@ -260,7 +261,7 @@ length (unsexp -> s) = [CU.exp| int { LENGTH( $(SEXP s) ) }|]
 
 -- | Read True Length vector field.
 trueLength :: R.IsVector a => SEXP s a -> IO CInt
-trueLength (unsexp -> s) = [CU.exp| int { TRUELENGTH( $(SEXP s) ) }|]
+trueLength (unsexp -> s) = [CU.exp| int { inline_r_truelength( $(SEXP s) ) }|]
 
 -- | Read character vector data
 char :: SEXP s 'R.Char -> IO CString

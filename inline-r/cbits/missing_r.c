@@ -4,6 +4,15 @@
 #include <R.h>
 #include <R_ext/Rdynload.h>
 
+R_xlen_t inline_r_truelength(SEXP x)
+{
+#if R_VERSION >= R_Version(4, 6, 0)
+	return R_isResizable(x) ? R_maxLength(x) : 0;
+#else
+	return TRUELENGTH(x);
+#endif
+}
+
 static void freeHsSEXP(SEXP extPtr)
 {
 	hs_free_fun_ptr(R_ExternalPtrAddr(extPtr));
