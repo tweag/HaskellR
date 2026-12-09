@@ -21,31 +21,26 @@ module Language.R.QQ
 
 import           Control.Memory.Region
 import           Control.Monad.R.Class
-import qualified Data.Vector.SEXP as Vector
 import qualified Foreign.R as R
 import qualified Foreign.R.Parse as R
-import           Foreign.R (SEXP, SomeSEXP(..))
+import           Foreign.R (SomeSEXP(..))
 import           Foreign.R.Error
 import           Internal.Error
 import           Language.R (eval)
 import           Language.R.Globals (nilValue, globalEnv)
 import           Language.R.GC (automaticSome)
-import           Language.R.HExp
 import           Language.R.Instance
 import           Language.R.Literal (mkSEXPIO)
 
-import Language.Haskell.TH (Q, runIO)
+import Language.Haskell.TH (Q)
 import Language.Haskell.TH.Quote
 import qualified Language.Haskell.TH.Syntax as TH
 import qualified Language.Haskell.TH.Lib as TH
 
-import Control.Concurrent (MVar, newMVar, takeMVar, putMVar)
 import Control.Exception (throwIO)
 import Control.Monad (unless)
 import Control.Monad.IO.Class (liftIO)
-import Data.List (intercalate, isSuffixOf)
-import qualified Data.Set as Set
-import Data.Set (Set)
+import Data.List (intercalate)
 import Foreign (alloca, peek)
 import Foreign.C.String (withCString)
 import System.IO.Unsafe (unsafePerformIO)
@@ -82,12 +77,6 @@ rsafe = QuasiQuoter
     , quoteType = unimplemented "quoteType"
     , quoteDec  = unimplemented "quoteDec"
     }
-
--- | Serialize quasiquotes using a global lock, because the compiler is allowed
--- in theory to run them in parallel, yet the R runtime is not reentrant.
-qqLock :: MVar ()
-qqLock = unsafePerformIO $ newMVar ()
-{-# NOINLINE qqLock #-}
 
 parse :: String -> IO (R.SEXP V 'R.Expr)
 parse txt = do
@@ -139,7 +128,7 @@ collectAntis input = do
   Temp.withSystemTempFile "inline-r-.R" $ \input_file input_fh -> do
     hPutStr input_fh input
     hClose input_fh
-    (code, stdout, stderr) <- readProcessWithExitCode "R" ["--slave"]
+    (code, out, err) <- readProcessWithExitCode "R" ["--slave"]
       -- Note: --slave was recently renamed to --no-echo. --slave still works
       -- but is no longer documented. Using the old option name for now just
       -- in case the user have an older (pre-2020) version of R.
@@ -156,8 +145,8 @@ collectAntis input = do
 #endif
         [Heredoc.there|R/collectAntis.R|]
     return $ case code of
-      ExitSuccess -> Right $ words stdout
-      ExitFailure{} -> Left stderr
+      ExitSuccess -> Right $ words out
+      ExitFailure{} -> Left err
 
 -- | An R quasiquote is syntactic sugar for a function that we
 -- generate, which closes over all antiquotation variables, and applies the

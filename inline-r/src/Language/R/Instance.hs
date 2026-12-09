@@ -197,11 +197,11 @@ populateEnv :: IO ()
 populateEnv = do
     mh <- lookupEnv "R_HOME"
     when (mh == Nothing) $
-      setEnv "R_HOME" =<< fmap (head . lines) (readProcess "R" ["-e","cat(R.home())","--quiet","--slave"] "")
+      setEnv "R_HOME" =<< fmap (takeWhile (/= '\n')) (readProcess "R" ["-e","cat(R.home())","--quiet","--slave"] "")
 
     ml <- lookupEnv "R_LIBS"
     when (ml == Nothing) $
-      setEnv "R_LIBS" =<< fmap (head .  lines) (readProcess "R" ["-e","cat(.libPaths(),sep=if (.Platform$OS.type == \"unix\") \":\" else \";\")","--quiet","--slave"] "")
+      setEnv "R_LIBS" =<< fmap (takeWhile (/= '\n')) (readProcess "R" ["-e","cat(.libPaths(),sep=if (.Platform$OS.type == \"unix\") \":\" else \";\")","--quiet","--slave"] "")
 
 -- | A static address that survives GHCi reloadings which indicates
 -- whether R has been initialized.
