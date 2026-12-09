@@ -213,7 +213,7 @@ envFrame (unsexp -> s) = sexp <$> [CU.exp| SEXP { FRAME( $(SEXP s) ) } |]
 
 -- | Enclosing environment.
 envEnclosing :: SEXP s 'R.Env -> IO (SEXP s 'R.Env)
-envEnclosing (unsexp -> s) = sexp <$> [CU.exp| SEXP { ENCLOS( $(SEXP s) ) } |]
+envEnclosing (unsexp -> s) = sexp <$> [CU.exp| SEXP { R_ParentEnv( $(SEXP s) ) } |]
 
 -- | Hash table associated with the environment, used for faster name lookups.
 envHashtab :: SEXP s 'R.Env -> IO (SEXP s 'R.Vector)
@@ -225,15 +225,15 @@ envHashtab (unsexp -> s) = sexp <$> [CU.exp| SEXP { HASHTAB( $(SEXP s) ) } |]
 
 -- | Closure formals (aka the actual arguments).
 closureFormals :: SEXP s 'R.Closure -> IO (SEXP s R.PairList)
-closureFormals (unsexp -> s) = sexp <$> [CU.exp| SEXP { FORMALS( $(SEXP s) ) }|]
+closureFormals (unsexp -> s) = sexp <$> [CU.exp| SEXP { R_ClosureFormals( $(SEXP s) ) }|]
 
 -- | The code of the closure.
 closureBody :: SEXP s 'R.Closure -> IO (SomeSEXP s)
-closureBody (unsexp -> s) = somesexp <$> [CU.exp| SEXP { BODY( $(SEXP s) ) } |]
+closureBody (unsexp -> s) = somesexp <$> [CU.exp| SEXP { R_ClosureBody( $(SEXP s) ) } |]
 
 -- | The environment of the closure.
 closureEnv :: SEXP s 'R.Closure -> IO (SEXP s 'R.Env)
-closureEnv (unsexp -> s) = sexp <$> [CU.exp| SEXP { CLOENV( $(SEXP s) ) }|]
+closureEnv (unsexp -> s) = sexp <$> [CU.exp| SEXP { R_ClosureEnv( $(SEXP s) ) }|]
 
 --------------------------------------------------------------------------------
 -- Promise functions                                                          --
@@ -293,7 +293,7 @@ complex (unsexp -> s) = [CU.exp| Rcomplex* { COMPLEX($(SEXP s)) }|]
 -- | Read string vector data.
 string :: SEXP s 'R.String -> IO (Ptr (SEXP s 'R.Char))
 string (unsexp -> s) = castPtr <$>
-  [CU.exp| SEXP* { STRING_PTR($(SEXP s)) }|]
+  [CU.exp| SEXP* { (SEXP *) STRING_PTR_RO($(SEXP s)) }|]
 
 readVector :: R.IsGenericVector a => SEXP s a -> Int -> IO (SomeSEXP s)
 readVector (unsexp -> s) (fromIntegral -> n) = somesexp <$>
@@ -310,7 +310,7 @@ writeVector (unsexp -> a) (fromIntegral -> n) (unsexp -> b) = sexp <$>
 -- | Extract the data pointer from a vector.
 unsafeSEXPToVectorPtr :: SEXP s a -> Ptr ()
 unsafeSEXPToVectorPtr (unsexp -> s) =
-  [C.pure| void * { DATAPTR( $(SEXP s) ) } |]
+  [C.pure| void * { inline_r_dataptr( $(SEXP s) ) } |]
 
 --------------------------------------------------------------------------------
 -- Symbol accessor functions                                                  --
@@ -467,10 +467,12 @@ findFun :: SEXP s a -> SEXP s 'R.Env -> IO (SomeSEXP s)
 findFun (unsexp -> a) (unsexp -> env) = somesexp <$>
   [CU.exp| SEXP { Rf_findFun($(SEXP a), $(SEXP env)) }|]
 
--- | Find a variable by name.
+-- | Find a variable by name, searching enclosing environments. Returns
+-- 'unboundValue' if the variable is not found. With R >= 4.6 this uses
+-- @R_getVarEx@, which forces promises.
 findVar :: SEXP s a -> SEXP s 'R.Env -> IO (SEXP s 'R.Symbol)
 findVar (unsexp -> a) (unsexp -> env) = sexp <$>
-  [CU.exp| SEXP {Rf_findVar($(SEXP a), $(SEXP env))}|]
+  [CU.exp| SEXP {inline_r_findvar($(SEXP a), $(SEXP env))}|]
 
 mkWeakRef :: SEXP s a -> SEXP s b -> SEXP s c -> Bool -> IO (SEXP V 'R.WeakRef)
 mkWeakRef (unsexp -> a) (unsexp -> b) (unsexp -> c) (cIntFromEnum -> t) = sexp <$>

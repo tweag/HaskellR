@@ -13,6 +13,27 @@ R_xlen_t inline_r_truelength(SEXP x)
 #endif
 }
 
+SEXP inline_r_findvar(SEXP sym, SEXP env)
+{
+#if R_VERSION >= R_Version(4, 6, 0)
+	return R_getVarEx(sym, env, TRUE, R_UnboundValue);
+#else
+	return Rf_findVar(sym, env);
+#endif
+}
+
+void *inline_r_dataptr(SEXP x)
+{
+	switch (TYPEOF(x)) {
+	case LGLSXP:  return LOGICAL(x);
+	case INTSXP:  return INTEGER(x);
+	case REALSXP: return REAL(x);
+	case CPLXSXP: return COMPLEX(x);
+	case RAWSXP:  return RAW(x);
+	default:      return (void *) DATAPTR_RO(x);
+	}
+}
+
 static void freeHsSEXP(SEXP extPtr)
 {
 	hs_free_fun_ptr(R_ExternalPtrAddr(extPtr));
