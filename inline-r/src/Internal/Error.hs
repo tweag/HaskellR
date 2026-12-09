@@ -6,7 +6,6 @@
 --
 -- This module should only be imported by H modules and not reexported.
 
-{-# LANGUAGE DeriveDataTypeable #-}
 
 module Internal.Error
   ( failure
@@ -16,10 +15,9 @@ module Internal.Error
   ) where
 
 import Control.Exception
-import Data.Typeable
 
-data Violation = Violation String String deriving ( Typeable )
-data Failure = Failure String String deriving ( Typeable )
+data Violation = Violation String String
+data Failure = Failure String String
 
 instance Show Failure where
   show (Failure f m)   = f ++ ":" ++ m

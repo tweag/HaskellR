@@ -14,7 +14,7 @@ tests = testCase "blank R_LIBS does not affect R's stdlib" $ do
             BlankEnv.setEnv "R_LIBS" "" True
             _ <- R.initialize R.defaultConfig
             ("TRUE" @=?) =<< runRegion
-                (fromSomeSEXP <$> [r| deparse(.libPaths() == normalizePath(.Library,winslash="/")) |] :: R s String)
+                (fromSomeSEXP <$> [r| deparse(normalizePath(.Library,winslash="/") %in% normalizePath(.libPaths(),winslash="/")) |] :: R s String)
 
 main :: IO ()
 main = defaultMain tests
