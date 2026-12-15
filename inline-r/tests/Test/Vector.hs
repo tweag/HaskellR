@@ -91,9 +91,10 @@ testPolymorphicFunctions dummy = testGroup "Polymorphic functions."
     prop_index (_:: V.Vector ty a) (v :: V.Vector ty a, j::Int)
       | V.length v == 0 = True
       | otherwise       = let i = j `mod` V.length v in ((\w -> w !! i) . V.toList) v == (v V.! i)
-    prop_head (_:: V.Vector ty a) (v :: V.Vector ty a)
-      | V.length v == 0 = True
-      | otherwise = (head . V.toList) v == V.head v
+    prop_head (_:: V.Vector ty a) (v :: V.Vector ty a) =
+      case V.toList v of
+        []    -> True
+        x : _ -> x == V.head v
     prop_last (_:: V.Vector ty a) (v :: V.Vector ty a)
       | V.length v == 0 = True
       | otherwise = (last . V.toList) v == V.last v

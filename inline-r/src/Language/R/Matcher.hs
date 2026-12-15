@@ -19,6 +19,7 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE TupleSections #-}
 {-# LANGUAGE ViewPatterns #-}
@@ -60,7 +61,7 @@ module Language.R.Matcher
   , list
   ) where
 
-import Control.Applicative
+import Control.Applicative (Alternative(..), optional)
 import Control.DeepSeq
 import Control.Exception (evaluate)
 import Control.Monad (guard, ap, liftM)
@@ -70,7 +71,6 @@ import Data.Maybe (mapMaybe)
 import Data.Semigroup as Sem
 import Data.Singletons
 import Data.Traversable
-import Data.Typeable (Typeable)
 import qualified Data.Vector.SEXP as SV
 import Foreign hiding (void, with)
 import Foreign.C.String
@@ -105,14 +105,13 @@ newtype Matcher s a = Matcher
 -- as it's not much more complex then others.
 
 instance Monad (Matcher s) where
-  return x = Matcher $ \_ f _ -> f x
   Matcher f >>= k = Matcher $ \s ok err -> f s (\o -> runMatcher (k o) s ok err) err
 
 instance MonadFail (Matcher s) where
   fail s = Matcher $ \_ _ err -> err $ MatcherError s
 
 instance Applicative (Matcher s) where
-  pure = return
+  pure x = Matcher $ \_ f _ -> f x
   (<*>) = ap
 
 instance Functor (Matcher s) where
@@ -139,7 +138,7 @@ data MatcherError s
     -- ^ SEXP's type differ from requested one.
   | NoSuchAttribute (SomeSEXP s) String
     -- ^ Requested attribute does not exit.
-  deriving (Typeable, Show, Generic)
+  deriving (Show, Generic)
 
 instance NFData (MatcherError s)
 
@@ -338,10 +337,12 @@ list n p = choice
     [ null *> pure []
       -- TODO: quite possibly this method uses linear stack space. It should be
       -- verified and fixed if this is the case.
-    , hexp SList $ \(List car cdr _) -> do
-         v <- with (SomeSEXP car) p
-         vs <- with (SomeSEXP cdr) $ list (n-1) p
-         return (v:vs)
+    , hexp SList $ \case
+        List car cdr _ -> do
+          v <- with (SomeSEXP car) p
+          vs <- with (SomeSEXP cdr) $ list (n-1) p
+          return (v:vs)
+        DotDotDot _ -> fail "list: unexpected DotDotDot"
     ]
 
 -- | Match a factor. Returns the levels of the factor.

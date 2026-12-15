@@ -3,6 +3,7 @@
 --
 
 {-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE DefaultSignatures #-}
 module Control.Monad.R.Class
   ( MonadR(..)
@@ -17,6 +18,7 @@ import Control.Applicative
 import Control.Monad.Catch (MonadCatch, MonadMask)
 import Control.Monad.Trans (MonadIO(..))
 import Control.Monad.Primitive (PrimMonad, PrimState)
+import Data.Kind (Type)
 import Prelude
 
 -- | The class of R interaction monads. For safety, in compiled code we normally
@@ -37,7 +39,7 @@ class (Applicative m, MonadIO m, MonadCatch m, MonadMask m, PrimMonad m)
   acquire = liftIO . protect
 
   -- | A reification of an R execution context, i.e. a "session".
-  data ExecContext m :: *
+  data ExecContext m :: Type
 
   -- | Get the current execution context.
   getExecContext :: m (ExecContext m)

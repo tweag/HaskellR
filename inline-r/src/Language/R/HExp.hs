@@ -56,6 +56,7 @@ import qualified Data.Vector.SEXP as Vector
 import Control.Monad (guard, void)
 import Control.Monad.Primitive ( unsafeInlineIO )
 import Data.Int (Int32)
+import Data.Kind (Type)
 import Data.Word (Word8)
 import Data.Complex
 import Data.Maybe (isJust)
@@ -79,7 +80,7 @@ import Prelude
 --
 -- See <https://cran.r-project.org/doc/manuals/r-release/R-ints.html#SEXPTYPEs>.
 type role HExp phantom nominal
-data HExp :: * -> SEXPTYPE -> * where
+data HExp :: Type -> SEXPTYPE -> Type where
   -- Primitive types. The field names match those of <RInternals.h>.
   -- | The NULL value (@NILSXP@).
   Nil       :: HExp s 'R.Nil
