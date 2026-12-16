@@ -32,7 +32,7 @@ let
   python3Env = python3.withPackages (
     ps: with ps; [
       ipython
-      jupyter_client
+      jupyter-client
       notebook
     ]
   );

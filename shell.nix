@@ -9,6 +9,7 @@ let
     fetchurl
     haskell
     python3
+    cacert
     rPackages
     rWrapper
     stdenv
@@ -32,7 +33,7 @@ let
   python3Env = python3.withPackages (
     ps: with ps; [
       ipython
-      jupyter_client
+      jupyter-client
       notebook
     ]
   );
