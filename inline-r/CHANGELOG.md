@@ -1,10 +1,14 @@
 # Change Log
 
-## 1.1.x — (unreleased, placeholder)
 
+## 1.0.3 - 2026-12-16
+
+* Support for R >= 4.6
+* Support of ghc 9.12
 * Setting limit in the interactive mode was disabled on darwin.
   In order to completely disable it use `H_DISABLE_INCREASE_STACK_SIZE` should
   be set.
+* R API replacements were used instead of a non-API entry points
 
 ## 1.0.2 - 2025-07-11
 
