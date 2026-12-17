@@ -1,4 +1,5 @@
 resolver: lts-24.11
+compiler-check: newer-minor
 
 packages:
 - examples

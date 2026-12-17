@@ -1,4 +1,5 @@
 resolver: nightly-2025-12-15
+compiler-check: newer-minor
 
 packages:
 - examples
