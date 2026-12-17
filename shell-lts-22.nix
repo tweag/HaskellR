@@ -1,1 +1,1 @@
-builtins.import ./shell.nix { ghcAttr = "ghc96"; }
+{ghc}: builtins.import ./shell.nix { inherit ghc; }
