@@ -225,7 +225,10 @@ instance Literal UTCTime 'R.Real where
                 return vec
     fromSEXP (hexp -> Real v) =
       case SVector.toList v of
-        [x] -> posixSecondsToUTCTime (realToFrac x)
+        [x]
+          | isNaN x || isInfinite x ->
+              failure "fromSEXP" "Expected finite POSIX seconds for UTCTime."
+          | otherwise -> posixSecondsToUTCTime (realToFrac x)
         _ -> failure "fromSEXP" "Not a singleton vector."
 
 instance Literal (Complex Double) 'R.Complex
