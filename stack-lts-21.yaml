@@ -13,5 +13,5 @@ extra-deps:
 - ipython-kernel-0.11.0.0
 
 nix:
-  shell-file: ./shell-lts-21.nix
+  shell-file: ./shell.nix
   path: ["nixpkgs=./nixpkgs.nix"]

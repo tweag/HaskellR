@@ -71,8 +71,7 @@ jobs:
         # NOTE: The renaming of the stack.yaml file is a workaround for
         # https://github.com/commercialhaskell/stack/issues/5028.
         run: |
-          [ ${{ matrix.stack_yaml }} = stack.yaml ] || mv ${{ matrix.stack_yaml }} stack.yaml
-          stack --nix path --snapshot-install-root
+          stack --nix path --snapshot-install-root --stack-yaml ${{ matrix.stack_yaml }}
           echo "dir=$(stack --nix path --snapshot-install-root)" > "${GITHUB_OUTPUT}"
       - uses: actions/cache@v4
         with:
@@ -81,11 +80,11 @@ jobs:
           restore-keys: ${{ runner.os }}-stack-
       - name: Build
         run: |
-          stack --nix build
+          stack --nix --stack-yaml ${{ matrix.stack_yaml }} build
       - name: Test
         if: ${{ runner.os == 'Linux' }}
         run: |
-          stack --nix test
+          stack --nix --stack-yaml ${{ matrix.stack_yaml }} test
       - name: Test IHaskell jupyter notebook example
         if: ${{ runner.os == 'Linux' }}
         run: |

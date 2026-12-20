@@ -1,6 +1,6 @@
 {
   pkgs ? import ./nixpkgs.nix { },
-  ghcAttr ? "ghc9122",
+  ghc,
 }:
 let
   inherit (pkgs)
@@ -38,9 +38,9 @@ let
     ]
   );
 in
-haskell.lib.buildStackProject {
+(haskell.lib.buildStackProject {
   name = "HaskellR";
-  ghc = pkgs.haskell.compiler.${ghcAttr};
+  inherit ghc;
   buildInputs = [
     cabal-install
     python3Env
@@ -52,9 +52,22 @@ haskell.lib.buildStackProject {
   nativeBuildInputs = with pkgs; [
         pkg-config
     ];
-  LANG = "en_US.UTF-8";
-  # NOTE: Workaround https://ghc.haskell.org/trac/ghc/ticket/11042.
-  ${(strings.optionalString stdenv.isDarwin "DY") + "LD_LIBRARY_PATH"} = [
-    ("${R}/lib/R" + (strings.optionalString stdenv.isDarwin "/lib"))
-  ];
-}
+  # nixpkgs >= 26.05 passes extraArgs through the derivation's `env`, which
+  # only accepts strings. Leave it empty; the stackSetupHook appends the
+  # library and include directories it discovers in buildInputs.
+  extraArgs = "";
+}).overrideAttrs (old: {
+  # R keeps libR in $R/lib/R/lib, which is not one of the lib directories
+  # exposed by lib.makeLibraryPath for buildInputs. Add it explicitly so that
+  # linking and running tests inside the shell can find libR.
+  env = old.env // {
+    LD_LIBRARY_PATH = "${R}/lib/R/lib:${old.env.LD_LIBRARY_PATH}";
+    # Stack downloads Hackage tarballs with Haskell's TLS stack, which reads
+    # SSL_CERT_FILE rather than GIT_SSL_CAINFO (set by buildStackProject).
+    SSL_CERT_FILE = old.env.GIT_SSL_CAINFO;
+    NIX_SSL_CERT_FILE = old.env.GIT_SSL_CAINFO;
+  } // pkgs.lib.optionalAttrs stdenv.hostPlatform.isDarwin {
+    # NOTE: Workaround https://ghc.haskell.org/trac/ghc/ticket/11042.
+    DYLD_LIBRARY_PATH = "${R}/lib/R/lib";
+  };
+})
