@@ -13,7 +13,7 @@ packages:
     hackage: ihaskell-blaze-0.3.0.1
 snapshots:
 - completed:
-    sha256: 7aa4408bfb439dce23ccb56810769c0da44083d88fe8eb45a0371d8eab4bad61
-    size: 712840
-    url: https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/nightly/2025/12/15.yaml
-  original: nightly-2025-12-15
+    sha256: a12749e8aabc7527888b3935e9da0997af21c1067f252558f9064a7d710d2bdb
+    size: 719789
+    url: https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/nightly/2026/1/15.yaml
+  original: nightly-2026-01-15

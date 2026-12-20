@@ -1,4 +1,4 @@
-resolver: lts-24.11
+resolver: lts-24.73
 compiler-check: newer-minor
 
 packages:
@@ -11,5 +11,5 @@ extra-deps:
 - ihaskell-blaze-0.3.0.1
 
 nix:
-  shell-file: ./shell-lts-24.nix
+  shell-file: ./shell.nix
   path: ["nixpkgs=./nixpkgs.nix"]

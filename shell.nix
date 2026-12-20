@@ -1,6 +1,6 @@
 {
   pkgs ? import ./nixpkgs.nix { },
-  ghcAttr ? "ghc9124",
+  ghc,
 }:
 let
   inherit (pkgs)
@@ -40,7 +40,7 @@ let
 in
 (haskell.lib.buildStackProject {
   name = "HaskellR";
-  ghc = pkgs.haskell.compiler.${ghcAttr};
+  inherit ghc;
   buildInputs = [
     cabal-install
     python3Env
