@@ -234,7 +234,17 @@ getAttribute a b = sexp $ cgetAttrib (unsexp a) (unsexp b)
 setAttributes :: SEXP s a -> SEXP s b -> IO ()
 setAttributes s v = csetAttrib (unsexp s) (unsexp v)
 
+-- | Set one attribute by name.
+--
+-- Unlike 'setAttributes', this uses @Rf_setAttrib@ and therefore also
+-- updates R's internal object flags, for example when setting the class
+-- attribute of an S3 object.
+setAttribute :: SEXP s a -> SEXP s2 b -> SEXP s3 c -> IO ()
+setAttribute (unsexp -> s) (unsexp -> name) (unsexp -> value) =
+    () <$ csetAttribByName s name value
+
 foreign import ccall unsafe "Rinternals.h ATTRIB" cAttrib :: SEXP0 -> IO SEXP0
 foreign import ccall unsafe "Rinternals.h SET_ATTRIB" csetAttrib :: SEXP0 -> SEXP0 -> IO ()
+foreign import ccall "Rinternals.h Rf_setAttrib" csetAttribByName :: SEXP0 -> SEXP0 -> SEXP0 -> IO SEXP0
 foreign import ccall unsafe "Rinternals.h Rf_getAttrib" cgetAttrib :: SEXP0 -> SEXP0 -> SEXP0
 foreign import ccall unsafe "Rinternals.h Rf_isS4" cisS4 :: SEXP0 -> Int

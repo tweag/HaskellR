@@ -60,6 +60,8 @@ import qualified Data.ByteString.Unsafe as B
 import Data.Complex (Complex)
 import Data.Text (Text)
 import qualified Data.Text.Encoding as T
+import Data.Time.Clock (UTCTime)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Foreign          ( FunPtr, castPtr )
 import Foreign.C.String ( withCString )
 import Foreign.Storable ( Storable, pokeElemOff )
@@ -205,6 +207,27 @@ fromPairList _ =
 instance Literal R.Logical 'R.Logical
 instance Literal Int32 'R.Int
 instance Literal Double 'R.Real
+
+-- | 'UTCTime' is represented in R as a scalar @POSIXct@ object, i.e. the
+-- number of seconds since the Unix epoch (with the timezone set to UTC).
+instance Literal UTCTime 'R.Real where
+    mkSEXPIO t =
+        R.withProtected
+          (mkSEXPVectorIO (sing :: R.SSEXPTYPE 'R.Real)
+             [return (realToFrac (utcTimeToPOSIXSeconds t) :: Double)])
+          $ \vec ->
+            R.withProtected (mkSEXPIO (["POSIXct", "POSIXt"] :: [String])) $ \cls ->
+              R.withProtected (mkSEXPIO (["UTC"] :: [String])) $ \tz -> do
+                classSym <- withCString "class" R.install
+                tzoneSym <- withCString "tzone" R.install
+                R.setAttribute vec classSym cls
+                R.setAttribute vec tzoneSym tz
+                return vec
+    fromSEXP (hexp -> Real v) =
+      case SVector.toList v of
+        [x] -> posixSecondsToUTCTime (realToFrac x)
+        _ -> failure "fromSEXP" "Not a singleton vector."
+
 instance Literal (Complex Double) 'R.Complex
 
 instance Literal String 'R.String where
