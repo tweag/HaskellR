@@ -6,6 +6,8 @@ module Test.Literal
   ( tests )
   where
 
+import Control.Exception (SomeException, displayException, evaluate, try)
+import Data.List (isInfixOf)
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime(..), secondsToDiffTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
@@ -29,6 +31,29 @@ tests = testGroup "UTCTime literal"
   , testCase "fromSEXP reads R POSIXct values" $ runRegion $ do
       s <- [r| as.POSIXct("2020-01-02 03:25:45", tz = "UTC") |]
       io $ sampleTime @=? (fromSomeSEXP s :: UTCTime)
+  , testCase "fromSomeSEXP reads integer-backed POSIXct values" $ runRegion $ do
+      s <- [r| structure(-1L, class = c("POSIXct", "POSIXt"), tzone = "UTC") |]
+      io $ posixSecondsToUTCTime (-1) @=? (fromSomeSEXP s :: UTCTime)
+      epoch <- [r| structure(0L, class = c("POSIXct", "POSIXt"), tzone = "UTC") |]
+      io $ posixSecondsToUTCTime 0 @=? (fromSomeSEXP epoch :: UTCTime)
+      result <- io $ (try (evaluate (fromSomeSEXP epoch :: Double)) :: IO (Either SomeException Double))
+      io $ case result of
+        Left _ -> return ()
+        Right _ -> assertFailure "Expected integer storage to be rejected for Double"
+  , testCase "fromSomeSEXP rejects missing integer-backed POSIXct values" $ runRegion $ do
+      s <- [r| structure(NA_integer_, class = c("POSIXct", "POSIXt"), tzone = "UTC") |]
+      result <- io $ try (evaluate (fromSomeSEXP s :: UTCTime))
+      io $ case result of
+        Left e -> assertBool (displayException (e :: SomeException))
+                    ("Expected finite POSIX seconds" `isInfixOf` displayException e)
+        Right _ -> assertFailure "Expected missing timestamp to be rejected"
+  , testCase "fromSomeSEXP rejects non-singleton integer-backed POSIXct values" $ runRegion $ do
+      s <- [r| structure(c(1L, 2L), class = c("POSIXct", "POSIXt"), tzone = "UTC") |]
+      result <- io $ try (evaluate (fromSomeSEXP s :: UTCTime))
+      io $ case result of
+        Left e -> assertBool (displayException (e :: SomeException))
+                    ("Not a singleton vector" `isInfixOf` displayException e)
+        Right _ -> assertFailure "Expected non-singleton timestamp to be rejected"
   , testCase "roundtrip preserves UTCTime" $ runRegion $ do
       t' <- fromSEXP <$> mkSEXP sampleTime
       io $ sampleTime @=? t'

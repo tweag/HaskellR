@@ -76,6 +76,10 @@ class SingI ty => Literal a ty | a -> ty where
     mkSEXPIO :: a -> IO (SEXP V ty)
     fromSEXP :: SEXP s ty -> a
 
+    -- | Dynamically decode a value, checking its storage type.
+    fromSomeSEXPLiteral :: SomeSEXP s -> a
+    fromSomeSEXPLiteral = fromSEXP . R.cast (sing :: Sing ty)
+
     default mkSEXPIO :: (IsVector ty, Literal [a] ty) => a -> IO (SEXP V ty)
     mkSEXPIO x = mkSEXPIO [x]
 
@@ -90,7 +94,7 @@ mkSEXP x = acquire =<< io (mkSEXPIO x)
 -- | Like 'fromSEXP', but with no static type satefy. Performs a dynamic
 -- (i.e. at runtime) check instead.
 fromSomeSEXP :: forall s a form. (Literal a form) => R.SomeSEXP s -> a
-fromSomeSEXP = fromSEXP . R.cast (sing :: Sing form)
+fromSomeSEXP = fromSomeSEXPLiteral
 
 -- | Like 'fromSomeSEXP', but behaves like the @as.*@ family of functions
 -- in R, by performing a best effort conversion to the target form (e.g. rounds
@@ -210,6 +214,7 @@ instance Literal Double 'R.Real
 
 -- | 'UTCTime' is represented in R as a scalar @POSIXct@ object, i.e. the
 -- number of seconds since the Unix epoch (with the timezone set to UTC).
+-- 'fromSomeSEXP' accepts both integer and double storage.
 instance Literal UTCTime 'R.Real where
     mkSEXPIO t =
         R.withProtected
@@ -230,6 +235,15 @@ instance Literal UTCTime 'R.Real where
               failure "fromSEXP" "Expected finite POSIX seconds for UTCTime."
           | otherwise -> posixSecondsToUTCTime (realToFrac x)
         _ -> failure "fromSEXP" "Not a singleton vector."
+    fromSomeSEXPLiteral sx@(SomeSEXP s)
+      | R.typeOf s == R.Int =
+          case fromSEXP (R.cast (sing :: Sing 'R.Int) sx) :: [Int32] of
+            [x]
+              | x == minBound ->
+                  failure "fromSEXP" "Expected finite POSIX seconds for UTCTime."
+              | otherwise -> posixSecondsToUTCTime (fromIntegral x)
+            _ -> failure "fromSEXP" "Not a singleton vector."
+      | otherwise = fromSEXP (R.cast (sing :: Sing 'R.Real) sx)
 
 instance Literal (Complex Double) 'R.Complex
 
