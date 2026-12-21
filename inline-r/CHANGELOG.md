@@ -3,6 +3,18 @@
 
 ## Unreleased
 
+* Breaking change: `Language.R.GC.automatic` now returns a `ForeignSEXP` and
+  `automaticSome` returns a `SomeForeignSEXP`. Access the underlying `SEXP`
+  through `withForeignSEXP` / `withSomeForeignSEXP`; this keeps automatically
+  managed objects alive for the whole callback.
+* Export `ForeignSEXP`, `foreignSEXP`, `withForeignSEXP` and `drainReleases`
+  from `Foreign.R`.
+* Fix automatic memory management releasing R objects early, and make GHC
+  finalizers queue releases for the R thread instead of calling
+  `R_ReleaseObject` directly.
+* Fix escaped vector pointers by replacing `unsafeToPtr` with `withVectorPtr`,
+  and use R's `SET_STRING_ELT` / `SET_VECTOR_ELT` for pointer-element vector
+  writes and copies to honor the GC write barrier.
 * Add `Language.R.Matcher.genericList` to map a matcher over all elements of
   a generic R list without requiring a length bound.
 * Add matcher helpers to convert atomic R vectors into `Data.Vector.SEXP`

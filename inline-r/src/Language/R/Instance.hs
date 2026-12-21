@@ -107,6 +107,7 @@ instance PrimMonad (R s) where
 instance MonadR (R s) where
   io m = R $ ReaderT $ \_ -> m
   acquire s = R $ ReaderT $ \cnt -> uninterruptibleMask_ $ do
+    R.drainReleases
     x <- R.release <$> R.protect s
     modifyIORef' cnt succ
     return x
@@ -145,8 +146,8 @@ runRegion r = unsafeRunRegion r
 
 unsafeRunRegion :: NFData a => R s a -> IO a
 unsafeRunRegion r =
-  bracket (newIORef 0)
-          (R.unprotect <=< readIORef)
+  bracket (R.drainReleases >> newIORef 0)
+          (\d -> (R.unprotect <=< readIORef) d >> R.drainReleases)
           (\d -> do
              x <- runReaderT (unR r) d
              x `deepseq` return x)

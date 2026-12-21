@@ -266,7 +266,7 @@ import Data.Vector.SEXP.Base
 import Data.Vector.SEXP.Mutable (MVector)
 import qualified Data.Vector.SEXP.Mutable as Mutable
 import qualified Data.Vector.SEXP.Mutable.Internal as Mutable
-import Foreign.R ( SEXP(..), SEXP0(..) )
+import Foreign.R ( SEXP, ForeignSEXP, foreignSEXP, withForeignSEXP )
 import qualified Foreign.R as R
 import Foreign.R.Type ( SEXPTYPE(Char) )
 
@@ -294,13 +294,11 @@ import qualified Data.Vector.Fusion.Stream as Stream
 import qualified Data.Vector.Fusion.Stream.Monadic as MStream
 #endif
 
-import Control.Monad.Primitive ( PrimMonad, unsafeInlineIO, unsafePrimToPrim )
+import Control.Monad.Primitive ( unsafeInlineIO, unsafePrimToPrim )
 import qualified Control.DeepSeq as DeepSeq
 import Data.Word ( Word8 )
 import Foreign ( Storable, Ptr, castPtr, peekElemOff )
-import Foreign.ForeignPtr (ForeignPtr, withForeignPtr)
 import qualified GHC.Foreign as GHC
-import qualified GHC.ForeignPtr as GHC
 import GHC.IO.Encoding.UTF8
 import qualified GHC.Exts as Exts
 import System.IO.Unsafe
@@ -327,22 +325,6 @@ import qualified Prelude
 #if MIN_VERSION_base(4,17,0)
 import Data.Type.Equality (type (~))
 #endif
-
-newtype ForeignSEXP (ty::SEXPTYPE) = ForeignSEXP (ForeignPtr R.SEXPREC)
-
--- | Create a 'ForeignSEXP' from 'SEXP'.
-foreignSEXP :: PrimMonad m => SEXP s ty -> m (ForeignSEXP ty)
-foreignSEXP sx@(SEXP (SEXP0 ptr)) =
-    unsafePrimToPrim $ mask_ $ do
-      R.preserveObject sx
-      ForeignSEXP <$> GHC.newConcForeignPtr ptr (R.releaseObject sx)
-
-withForeignSEXP
-  :: ForeignSEXP ty
-  -> (SEXP V ty -> IO r)
-  -> IO r
-withForeignSEXP (ForeignSEXP fptr) f =
-    withForeignPtr fptr $ \ptr -> f (SEXP (SEXP0 ptr))
 
 -- | Immutable vectors. The second type paramater is a phantom parameter
 -- reflecting at the type level the tag of the vector when viewed as a 'SEXP'.
@@ -398,7 +380,8 @@ instance (Reifies t (AcquireIO s), SVECTOR ty a) => G.Vector (W t ty) a where
   basicUnsafeSlice (fromIntegral ->i)
      (fromIntegral ->n) (unW -> Vector fp off _len) = W $ Vector fp (off + i) n
   {-# INLINE basicUnsafeIndexM #-}
-  basicUnsafeIndexM v i = return . unsafeInlineIO $ peekElemOff (unsafeToPtr (unW v)) i
+  basicUnsafeIndexM v i = return . unsafeInlineIO $
+      withVectorPtr (unW v) $ \p -> peekElemOff p i
   {-# INLINE basicUnsafeCopy #-}
   basicUnsafeCopy mv v =
       unsafePrimToPrim $
@@ -417,11 +400,13 @@ instance SVECTOR ty a => Exts.IsList (Vector ty a) where
   fromListN = fromListN
   toList = toList
 
--- | Return Pointer of the first element of the vector storage.
-unsafeToPtr :: Storable a => Vector ty a -> Ptr a
-{-# INLINE unsafeToPtr #-}
-unsafeToPtr (Vector fp off len) = unsafeInlineIO $ withForeignSEXP fp $ \sx ->
-    return $ Mutable.unsafeToPtr $ Mutable.MVector sx off len
+-- | Run an action with a pointer to the first element of the vector storage.
+-- The vector stays alive for the duration of the callback.
+withVectorPtr :: Storable a => Vector ty a -> (Ptr a -> IO r) -> IO r
+{-# INLINE withVectorPtr #-}
+withVectorPtr (Vector fp off len) f =
+    withForeignSEXP fp $ \sx ->
+      f $ Mutable.unsafeToPtr $ Mutable.MVector sx off len
 
 -- | /O(n)/ Create an immutable vector from a 'SEXP'. Because 'SEXP's are
 -- mutable, this function yields an immutable /copy/ of the 'SEXP'.
@@ -452,31 +437,34 @@ toSEXP s = phony $ \p -> runST $ do
 -- | /O(1)/ Unsafely convert an immutable vector to a (mutable) 'SEXP' without
 -- copying. The immutable vector must not be used after this operation.
 unsafeToSEXP :: SVECTOR ty a => Vector ty a -> SEXP s ty
-unsafeToSEXP (Vector (ForeignSEXP fsx) _ _) = unsafePerformIO $ -- XXX
-  withForeignPtr fsx $ return . R.sexp . SEXP0
+unsafeToSEXP (Vector fp _ _) = unsafePerformIO $ -- XXX
+  withForeignSEXP fp (return . R.unsafeRelease)
 
 -- | /O(n)/ Convert a character vector into a 'String'.
 toString :: Vector 'Char Word8 -> String
 toString v = unsafeInlineIO $
-  GHC.peekCStringLen utf8 ( castPtr $ unsafeToPtr v
-                          , fromIntegral $ vectorLength v)
+  withVectorPtr v $ \p ->
+    GHC.peekCStringLen utf8 ( castPtr p
+                            , fromIntegral $ vectorLength v)
 
 -- | /O(n)/ Convert a character vector into a strict 'ByteString'.
 toByteString :: Vector 'Char Word8 -> ByteString
 toByteString v = unsafeInlineIO $
-   B.packCStringLen ( castPtr $ unsafeToPtr v
-                    , fromIntegral $ vectorLength v)
+  withVectorPtr v $ \p ->
+    B.packCStringLen ( castPtr p
+                     , fromIntegral $ vectorLength v)
 
 -- | This function is unsafe and ByteString should not be used
 -- outside of the function. Any change to bytestring will be
 -- reflected in the source vector, thus breaking referencial
 -- transparancy.
 unsafeWithByteString :: DeepSeq.NFData a => Vector 'Char Word8 -> (ByteString -> IO a) -> a
-unsafeWithByteString v f = unsafeInlineIO $ do
-   x <- B.unsafePackCStringLen (castPtr $ unsafeToPtr v
-                               ,fromIntegral $ vectorLength v)
-   w <- DeepSeq.force <$> f x
-   evaluate w 
+unsafeWithByteString v f = unsafeInlineIO $
+  withVectorPtr v $ \p -> do
+    x <- B.unsafePackCStringLen (castPtr p
+                                ,fromIntegral $ vectorLength v)
+    w <- DeepSeq.force <$> f x
+    evaluate w
 
 ------------------------------------------------------------------------
 -- Vector API

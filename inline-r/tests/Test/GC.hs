@@ -28,17 +28,19 @@ tests = testGroup "Automatic values"
             runRegion $ do
               x <- automatic =<< io (R.allocVector SingR.SInt 1024 :: IO (R.SEXP V 'R.Int))
               io $ R.gc
-              return $ R.typeOf x
+              io $ R.withForeignSEXP x $ \sx -> return $ R.typeOf sx
     , testCase "Dead automatic collected by GC" $
       bracket getCurrentDirectory setCurrentDirectory $ const $ do
         ((assertBool "Automatic value was collected" . not . isInt) =<<) $ do
            runRegion $ do
               _ <- [r| gctorture(TRUE) |]
-              x <- automatic =<< io (R.allocVector SingR.SInt 1024 :: IO (R.SEXP V 'R.Int))
-              y <- return $ R.release x
+              y <- do
+                x <- automatic =<< io (R.allocVector SingR.SInt 1024 :: IO (R.SEXP V 'R.Int))
+                io $ R.withForeignSEXP x $ \sx -> return (R.unsexp sx)
               io $ performMajorGC
+              io R.drainReleases
               _ <- io $ R.allocList 1
-              return $! R.typeOf y
+              return $! R.typeOf (R.sexp y :: R.SEXP G 'R.Int)
     ]
   where
     isInt (R.Int) = True

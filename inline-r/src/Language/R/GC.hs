@@ -17,40 +17,42 @@
 -- discipline, at a performance cost. In particular, collections of many small,
 -- short-lived objects are best managed using regions.
 
+{-# LANGUAGE ExistentialQuantification #-}
+{-# LANGUAGE RankNTypes #-}
+
 module Language.R.GC
   ( automatic
   , automaticSome
+  , SomeForeignSEXP(..)
+  , withSomeForeignSEXP
   ) where
 
+import Control.DeepSeq (NFData(..))
 import Control.Memory.Region
 import Control.Monad.R.Class
-import Control.Exception
-import Foreign.R (SomeSEXP(..))
 import qualified Foreign.R as R
-import System.Mem.Weak (addFinalizer)
 
 -- | Declare memory management for this value to be automatic. That is, the
 -- memory associated with it may be freed as soon as the garbage collector
 -- notices that it is safe to do so.
 --
--- Values with automatic memory management are tagged with the global region.
--- The reason is that just like for other global values, deallocation of the
--- value can never be observed. Indeed, it is a mere "optimization" to
--- deallocate the value sooner - it would still be semantically correct to never
--- deallocate it at all.
-automatic :: MonadR m => R.SEXP s a -> m (R.SEXP G a)
-automatic s = io $ mask_ $ do
-    R.preserveObject s'
-    s' `addFinalizer` (R.releaseObject (R.unsafeRelease s'))
-    return s'
-  where
-    s' = R.unsafeRelease s
+-- The returned 'R.ForeignSEXP' owns the R object and keeps it alive for as
+-- long as the value is reachable. Use 'R.withForeignSEXP' to access the
+-- underlying 'R.SEXP' within a callback.
+automatic :: MonadR m => R.SEXP s a -> m (R.ForeignSEXP a)
+automatic = io . R.foreignSEXP
+
+-- | A 'R.ForeignSEXP' with the R form tag existentially hidden.
+data SomeForeignSEXP = forall a. SomeForeignSEXP (R.ForeignSEXP a)
+
+instance NFData SomeForeignSEXP where
+  rnf (SomeForeignSEXP fs) = fs `seq` ()
 
 -- | 'automatic' for 'SomeSEXP'.
-automaticSome :: MonadR m => R.SomeSEXP s -> m (R.SomeSEXP G)
-automaticSome (SomeSEXP s) = io  $ mask_ $ do
-    R.preserveObject s'
-    s' `addFinalizer` (R.releaseObject s')
-    return $ SomeSEXP s'
-  where
-    s' = R.unsafeRelease s
+automaticSome :: MonadR m => R.SomeSEXP s -> m SomeForeignSEXP
+automaticSome (R.SomeSEXP s) = SomeForeignSEXP <$> automatic s
+
+-- | Run an action with the 'R.SEXP' behind a 'SomeForeignSEXP'. The object
+-- remains alive for the duration of the callback.
+withSomeForeignSEXP :: SomeForeignSEXP -> (forall a. R.SEXP V a -> IO r) -> IO r
+withSomeForeignSEXP (SomeForeignSEXP fs) f = R.withForeignSEXP fs f

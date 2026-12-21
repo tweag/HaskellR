@@ -44,6 +44,10 @@ module Foreign.R
   , SEXP(..)
   , SomeSEXP(..)
   , unSomeSEXP
+    -- * Lifetime-managed references
+  , ForeignSEXP
+  , foreignSEXP
+  , withForeignSEXP
     -- * Casts and coercions
     -- $cast-coerce
   , cast
@@ -123,6 +127,7 @@ module Foreign.R
   , unprotectPtr
   , preserveObject
   , releaseObject
+  , drainReleases
   , gc
     -- * Globals
   , isRInteractive
@@ -161,13 +166,18 @@ import Foreign.R.Type
 import Foreign.R.Type as R
 
 import Control.Applicative
-import Control.Exception (bracket)
+import Control.Exception (bracket, mask_)
+import Control.Monad.Primitive (PrimMonad, unsafePrimToPrim)
 import Data.Complex
 import Data.Int (Int32)
+import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Foreign (Ptr, castPtr)
 import Foreign.C
+import Foreign.ForeignPtr (ForeignPtr, withForeignPtr)
 import Foreign.R.Context (rCtx, SEXP0(..), SEXPREC)
 import Foreign.R.Encoding
+import qualified GHC.ForeignPtr as GHC
+import System.IO.Unsafe (unsafePerformIO)
 import qualified Language.C.Inline as C
 -- Use unsafe only for non-blocking, non-allocating functions.
 import qualified Language.C.Inline.Unsafe as CU
@@ -178,6 +188,31 @@ C.include "<Rinternals.h>"
 C.include "<stdlib.h>"
 C.include "<stdint.h>"
 C.include "missing_r.h"
+
+--------------------------------------------------------------------------------
+-- Lifetime-managed references                                                --
+--------------------------------------------------------------------------------
+
+-- | An R object kept alive by a Haskell 'ForeignPtr'. The finalizer queues the
+-- object for release instead of calling into R directly, so finalization is
+-- safe on any Haskell thread.
+newtype ForeignSEXP (ty :: SEXPTYPE) = ForeignSEXP (ForeignPtr SEXPREC)
+
+-- | Preserve an R object and return a lifetime-managed reference to it.
+foreignSEXP :: PrimMonad m => SEXP s ty -> m (ForeignSEXP ty)
+foreignSEXP sx@(SEXP (SEXP0 ptr)) =
+    unsafePrimToPrim $ mask_ $ do
+      preserveObject sx
+      ForeignSEXP <$> GHC.newConcForeignPtr ptr (enqueueRelease (unsexp sx))
+
+-- | Run an action with the 'SEXP' behind a 'ForeignSEXP'. The object remains
+-- alive for the duration of the callback.
+withForeignSEXP
+  :: ForeignSEXP ty
+  -> (SEXP V ty -> IO r)
+  -> IO r
+withForeignSEXP (ForeignSEXP fptr) f =
+    withForeignPtr fptr $ \ptr -> f (SEXP (SEXP0 ptr))
 
 --------------------------------------------------------------------------------
 -- Generic accessor functions                                                 --
@@ -435,10 +470,31 @@ preserveObject :: SEXP s a -> IO ()
 preserveObject (unsexp -> s) =
   [CU.exp| void { R_PreserveObject( $(SEXP s) )} |]
 
+-- | Objects whose finalizers have requested release. Released only on a thread
+-- that is allowed to call into R.
+pendingReleases :: IORef [SEXP0]
+pendingReleases = unsafePerformIO $ newIORef []
+{-# NOINLINE pendingReleases #-}
+
+-- | Queue an object for release. This may be called from a GHC finalizer on any
+-- thread.
+enqueueRelease :: SEXP0 -> IO ()
+enqueueRelease s = atomicModifyIORef' pendingReleases $ \ss -> (s : ss, ())
+
+-- | Release all objects queued for release. This must be called on a thread
+-- that is allowed to call into R.
+drainReleases :: IO ()
+drainReleases = do
+  ss <- atomicModifyIORef' pendingReleases $ \ss -> ([], ss)
+  mapM_ releaseObject0 ss
+
+releaseObject0 :: SEXP0 -> IO ()
+releaseObject0 s =
+  [CU.exp| void { R_ReleaseObject( $(SEXP s) )} |]
+
 -- | Allow GC to remove an preserved object.
 releaseObject :: SEXP s a -> IO ()
-releaseObject (unsexp -> s) =
-  [CU.exp| void { R_ReleaseObject( $(SEXP s) )} |]
+releaseObject = releaseObject0 . unsexp
 
 --------------------------------------------------------------------------------
 -- Evaluation                                                                 --
@@ -446,18 +502,21 @@ releaseObject (unsexp -> s) =
 
 -- | Evaluate any 'SEXP' to its value.
 eval :: SEXP s a -> SEXP s 'R.Env -> IO (SomeSEXP V)
-eval (unsexp -> expr) (unsexp -> env) = somesexp <$>
-  [C.exp| SEXP { Rf_eval($(SEXP expr), $(SEXP env)) }|]
+eval (unsexp -> expr) (unsexp -> env) = do
+  drainReleases
+  somesexp <$> [C.exp| SEXP { Rf_eval($(SEXP expr), $(SEXP env)) }|]
 
 -- | Try to evaluate expression.
 tryEval :: SEXP s a -> SEXP s 'R.Env -> Ptr CInt -> IO (SomeSEXP V)
-tryEval (unsexp -> expr) (unsexp -> env) retCode = somesexp <$>
-  [C.exp| SEXP { R_tryEval($(SEXP expr), $(SEXP env), $(int* retCode)) }|]
+tryEval (unsexp -> expr) (unsexp -> env) retCode = do
+  drainReleases
+  somesexp <$> [C.exp| SEXP { R_tryEval($(SEXP expr), $(SEXP env), $(int* retCode)) }|]
 
 -- | Try to evaluate without printing error/warning messages to stdout.
 tryEvalSilent :: SEXP  s a -> SEXP s 'R.Env -> Ptr CInt -> IO (SomeSEXP V)
-tryEvalSilent (unsexp -> expr) (unsexp -> env) retCode = somesexp <$>
-  [C.exp| SEXP { R_tryEvalSilent($(SEXP expr), $(SEXP env), $(int* retCode)) }|]
+tryEvalSilent (unsexp -> expr) (unsexp -> env) retCode = do
+  drainReleases
+  somesexp <$> [C.exp| SEXP { R_tryEvalSilent($(SEXP expr), $(SEXP env), $(int* retCode)) }|]
 
 -- | Construct a nullary function call.
 lang1 :: SEXP s a -> IO (SEXP V 'R.Lang)
