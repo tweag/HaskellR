@@ -23,11 +23,12 @@ import Control.Memory.Region (V)
 import Data.String (fromString)
 import qualified Data.Vector.SEXP as Vector
 import qualified Foreign.R as R
-import Foreign.R (SEXP, SomeSEXP(..), SEXPTYPE, SEXPInfo)
+import Foreign.R (SEXP, SomeSEXP(..), SEXPTYPE, SEXPInfo, Logical)
 import Foreign.R.Type (IsVector)
 import Foreign.Storable
 import Language.R.Globals as H
 import Language.R.HExp
+import qualified Language.R.HExp as HExp
 
 import Data.Complex (Complex(..))
 import System.IO.Unsafe ( unsafePerformIO )
@@ -38,6 +39,10 @@ import qualified Data.Vector as V
 import qualified Data.ByteString.Lazy.Char8 as LBS
 
 instance ToJSON SEXPTYPE where
+  toJSON = A.String . T.pack . show
+
+-- | R's three-valued logic, rendered as @\"TRUE\"@, @\"FALSE\"@ or @\"NA\"@.
+instance ToJSON Logical where
   toJSON = A.String . T.pack . show
 
 instance ToJSON SEXPInfo where
@@ -88,12 +93,12 @@ instance ToJSON (SEXP s a) where
       go (hexp -> Special) = object ["index" .= A.String "unknown"]
       go (hexp -> Builtin) = object ["index" .= A.String "unknown"]
       go (hexp -> Char v) = A.String (T.pack (Vector.toString v))
+      go (hexp -> Logical v) = A.Array (vector v)
       go (hexp -> Int v) = A.Array (vector v)
       go (hexp -> Real v) = A.Array (vector v)
       go (hexp -> Complex v) = A.Array (V.fromList (map complex (Vector.toList v)))
+      go (hexp -> HExp.String v) = A.Array (vector v)
       go (hexp -> Vector _ v) = A.Array (vector v)
---  String    :: {-# UNPACK #-} !(Vector.Vector (SEXP (R.Vector Word8)))
---            -> HExp (R.Vector (SEXP (R.Vector Word8)))
       go (hexp -> List i j k) =
           object [ "value" .= i
                  , "next"  .= j
