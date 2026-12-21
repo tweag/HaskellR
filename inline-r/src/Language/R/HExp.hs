@@ -72,11 +72,18 @@ import Prelude
 -- Use explicit UNPACK pragmas rather than -funbox-strict-fields in order to get
 -- warnings if a field is not unpacked when we expect it to.
 
--- | A view of R's internal 'SEXP' structure as an algebraic datatype. Because
--- this is in fact a GADT, the use of named record fields is not possible here.
--- Named record fields give rise to functions for whom it is not possible to
--- assign a reasonable type (existentially quantified type variables would
--- escape).
+-- | A view of R's internal 'SEXP' structure as an algebraic datatype.
+--
+-- Named record fields are intentionally not used here. GHC does support
+-- record syntax for GADT constructors, but only generates selector functions
+-- when they can be given a type without escaping type variables. The field
+-- types here vary between constructors and are constrained by variables local
+-- to the constructor, so no usable selectors could be produced: matching with
+-- record syntax (e.g. @List { car = x }@) would be allowed, but using @car@
+-- as a function (e.g. @car . hexp@) would be rejected because the type
+-- variable would escape. Since 'HExp' is meant to be consumed by pattern
+-- matching, positional constructor fields are used instead; named fields that
+-- cannot serve as accessors would only add noise.
 --
 -- See <https://cran.r-project.org/doc/manuals/r-release/R-ints.html#SEXPTYPEs>.
 type role HExp phantom nominal
