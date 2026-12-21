@@ -1,3 +1,4 @@
+{-# LANGUAGE DataKinds       #-}
 {-# LANGUAGE QuasiQuotes     #-}
 {-# LANGUAGE TemplateHaskell #-}
 module Test.Matcher
@@ -6,6 +7,7 @@ module Test.Matcher
 
 import Control.Applicative
 import Data.Int
+import qualified Data.Vector.SEXP as V
 import H.Prelude
 import qualified Foreign.R as R
 import Language.R.Matcher as P
@@ -60,4 +62,37 @@ tests = testGroup "matcher"
        s <- [r| x <- matrix(c(1:10),2,3); class(x) <- "shmatrix"; x |]
        Right t <- matchOnly P.getS3Class s
        return t
+  , testCase "genericList: atomic vectors of different lengths" $
+      ((expectedVectors @=?) =<<) $ do
+        runRegion $ do
+          s <- [r| list(c(1,2,3), c(4), numeric(0), c(5,6)) |]
+          Right t <- matchOnly (P.genericList P.realVector) s
+          return t
+  , testCase "list: generic list with upper bound" $
+      ((take 2 expectedVectors @=?) =<<) $ do
+        runRegion $ do
+          s <- [r| list(c(1,2,3), c(4), numeric(0), c(5,6)) |]
+          Right t <- matchOnly (P.list 2 P.realVector) s
+          return t
+  , testCase "genericList: logical vectors" $
+      ((expectedLogicals @=?) =<<) $ do
+        runRegion $ do
+          s <- [r| list(c(TRUE, FALSE, NA), logical(0), c(TRUE)) |]
+          Right t <- matchOnly (P.genericList P.logicalVector) s
+          return t
+  ]
+
+expectedVectors :: [V.Vector 'R.Real Double]
+expectedVectors =
+  [ V.fromList [1, 2, 3]
+  , V.fromList [4]
+  , V.fromList []
+  , V.fromList [5, 6]
+  ]
+
+expectedLogicals :: [V.Vector 'R.Logical R.Logical]
+expectedLogicals =
+  [ V.fromList [R.TRUE, R.FALSE, R.NA]
+  , V.fromList []
+  , V.fromList [R.TRUE]
   ]
