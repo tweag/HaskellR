@@ -192,7 +192,7 @@ setCar (unsexp -> s) (unsexp -> s') = sexp <$> [CU.exp| SEXP { SETCAR( $(SEXP s)
 
 -- | read CDR object
 cdr :: SEXP s a -> IO (SomeSEXP s)
-cdr (unsexp -> s) = somesexp <$> [CU.exp| SEXP { CAR( $(SEXP s) ) } |]
+cdr (unsexp -> s) = somesexp <$> [CU.exp| SEXP { CDR( $(SEXP s) ) } |]
 
 -- | Set the CDR value and return it.
 setCdr :: SEXP s a -> SEXP s b -> IO (SEXP s b)
