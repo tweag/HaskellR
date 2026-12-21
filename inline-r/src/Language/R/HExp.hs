@@ -76,9 +76,9 @@ import Prelude
 --
 -- Named record fields are intentionally not used here. GHC does support
 -- record syntax for GADT constructors, but only generates selector functions
--- when they can be given a type without escaping type variables. The field
--- types here vary between constructors and are constrained by variables local
--- to the constructor, so no usable selectors could be produced: matching with
+-- when they can be given a type without escaping type variables. Some field
+-- types here mention existential variables local to their constructor, so
+-- those fields could not have usable selectors: matching with
 -- record syntax (e.g. @List { car = x }@) would be allowed, but using @car@
 -- as a function (e.g. @car . hexp@) would be rejected because the type
 -- variable would escape. Since 'HExp' is meant to be consumed by pattern
