@@ -212,7 +212,7 @@ moveSEXPElements src srcOff dst dstOff n
     order
       | R.unsexp src == R.unsexp dst
       , dstOff > srcOff
-      , dstOff < srcOff + n = reverse [0 .. n - 1]
+      , dstOff < srcOff + n = [n - 1, n - 2 .. 0]
       | otherwise = [0 .. n - 1]
 
 proxyW :: Monad m => m (W t ty s a) -> proxy t -> m (MVector s ty a)
