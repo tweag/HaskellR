@@ -20,6 +20,7 @@ import qualified Test.GC
 import qualified Test.Regions
 import qualified Test.Vector
 import qualified Test.Matcher
+import qualified Test.Literal
 
 import H.Prelude
 import qualified Foreign.R as R
@@ -99,6 +100,7 @@ tests torture = testGroup "Unit tests"
            Real s -> s `indexM` 0
   , Test.Constraints.tests
   , Test.FunPtr.tests
+  , Test.Literal.tests
   , (if torture then id else ignoreTest) Test.GC.tests
   , (if torture then id else ignoreTest) Test.Regions.tests
   , Test.Vector.tests

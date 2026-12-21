@@ -65,6 +65,7 @@ module Foreign.R
   , typeOf
   , isS4
   , setAttributes
+  , setAttribute
   , getAttribute
   , getAttributes
     -- * Node accessor functions

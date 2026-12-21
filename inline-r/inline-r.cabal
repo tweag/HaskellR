@@ -117,6 +117,7 @@ library
     template-haskell >=2.8 && <2.25,
     temporary >=1.2 && <1.4,
     text >=0.11 && <2.2,
+    time >=1.4 && <1.15,
     vector >=0.10 && <0.14,
   if impl(ghc <9)
     build-depends:
@@ -163,6 +164,7 @@ test-suite tests
     tasty-hunit >=0.4.1 && <0.11,
     tasty-quickcheck >=0.4.1 && <0.12,
     temporary >=1.2 && <1.4,
+    time >=1.4 && <1.15,
     vector >=0.12.3.1 && <0.14,
   if !os(windows)
     build-depends: unix >=2.5 && <2.9,
@@ -174,6 +176,7 @@ test-suite tests
     Test.Regions
     Test.Vector
     Test.Matcher
+    Test.Literal
 
 test-suite test-qq
   import:

@@ -60,6 +60,8 @@ import qualified Data.ByteString.Unsafe as B
 import Data.Complex (Complex)
 import Data.Text (Text)
 import qualified Data.Text.Encoding as T
+import Data.Time.Clock (UTCTime)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Foreign          ( FunPtr, castPtr )
 import Foreign.C.String ( withCString )
 import Foreign.Storable ( Storable, pokeElemOff )
@@ -73,6 +75,10 @@ class SingI ty => Literal a ty | a -> ty where
     -- probably want to be using 'mkSEXP' instead.
     mkSEXPIO :: a -> IO (SEXP V ty)
     fromSEXP :: SEXP s ty -> a
+
+    -- | Dynamically decode a value, checking its storage type.
+    fromSomeSEXPLiteral :: SomeSEXP s -> a
+    fromSomeSEXPLiteral = fromSEXP . R.cast (sing :: Sing ty)
 
     default mkSEXPIO :: (IsVector ty, Literal [a] ty) => a -> IO (SEXP V ty)
     mkSEXPIO x = mkSEXPIO [x]
@@ -88,7 +94,7 @@ mkSEXP x = acquire =<< io (mkSEXPIO x)
 -- | Like 'fromSEXP', but with no static type satefy. Performs a dynamic
 -- (i.e. at runtime) check instead.
 fromSomeSEXP :: forall s a form. (Literal a form) => R.SomeSEXP s -> a
-fromSomeSEXP = fromSEXP . R.cast (sing :: Sing form)
+fromSomeSEXP = fromSomeSEXPLiteral
 
 -- | Like 'fromSomeSEXP', but behaves like the @as.*@ family of functions
 -- in R, by performing a best effort conversion to the target form (e.g. rounds
@@ -205,6 +211,57 @@ fromPairList _ =
 instance Literal R.Logical 'R.Logical
 instance Literal Int32 'R.Int
 instance Literal Double 'R.Real
+
+-- | 'UTCTime' is represented in R as a scalar @POSIXct@ object, i.e. the
+-- number of seconds since the Unix epoch (with the timezone set to UTC).
+-- Decoding requires the value to inherit from @POSIXct@; other time classes
+-- (e.g. @Date@, which counts days) and unclassed numbers are rejected.
+-- 'fromSomeSEXP' accepts both integer and double storage.
+instance Literal UTCTime 'R.Real where
+    mkSEXPIO t =
+        R.withProtected
+          (mkSEXPVectorIO (sing :: R.SSEXPTYPE 'R.Real)
+             [return (realToFrac (utcTimeToPOSIXSeconds t) :: Double)])
+          $ \vec ->
+            R.withProtected (mkSEXPIO (["POSIXct", "POSIXt"] :: [String])) $ \cls ->
+              R.withProtected (mkSEXPIO (["UTC"] :: [String])) $ \tz -> do
+                classSym <- withCString "class" R.install
+                tzoneSym <- withCString "tzone" R.install
+                R.setAttribute vec classSym cls
+                R.setAttribute vec tzoneSym tz
+                return vec
+    fromSEXP s@(hexp -> Real v)
+      | not (inheritsPOSIXct s) =
+          failure "fromSEXP" "Expected a POSIXct object for UTCTime."
+      | otherwise =
+          case SVector.toList v of
+            [x]
+              | isNaN x || isInfinite x ->
+                  failure "fromSEXP" "Expected finite POSIX seconds for UTCTime."
+              | otherwise -> posixSecondsToUTCTime (realToFrac x)
+            _ -> failure "fromSEXP" "Not a singleton vector."
+    fromSomeSEXPLiteral sx@(SomeSEXP s)
+      | not (inheritsPOSIXct s) =
+          failure "fromSEXP" "Expected a POSIXct object for UTCTime."
+      | R.typeOf s == R.Int =
+          case fromSEXP (R.cast (sing :: Sing 'R.Int) sx) :: [Int32] of
+            [x]
+              | x == minBound ->
+                  failure "fromSEXP" "Expected finite POSIX seconds for UTCTime."
+              | otherwise -> posixSecondsToUTCTime (fromIntegral x)
+            _ -> failure "fromSEXP" "Not a singleton vector."
+      | otherwise = fromSEXP (R.cast (sing :: Sing 'R.Real) sx)
+
+-- | Whether the @class@ attribute of the value contains @POSIXct@.
+inheritsPOSIXct :: SEXP s a -> Bool
+inheritsPOSIXct s = unsafePerformIO $ do
+    classSym <- withCString "class" R.install
+    let cls = R.getAttribute s classSym
+    return $ case R.typeOf cls of
+      R.String ->
+        "POSIXct" `elem` (fromSEXP (R.cast (sing :: Sing 'R.String) (SomeSEXP cls)) :: [String])
+      _ -> False
+
 instance Literal (Complex Double) 'R.Complex
 
 instance Literal String 'R.String where
