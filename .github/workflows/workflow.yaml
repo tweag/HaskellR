@@ -16,6 +16,11 @@ jobs:
         run: |
           choco install --no-progress -y haskell-stack
           choco install --allow-downgrade --no-progress -y r --version $env:R_VERSION
+      - name: Add R to PATH
+        # NOTE: R must be on PATH both at build time (quasiquotes parse R code
+        # in a separate R process) and at run time (R.dll is loaded dynamically).
+        run: |
+          "C:/Program files/R/R-$env:R_VERSION/bin/x64" | Out-File -FilePath $env:GITHUB_PATH -Append
       - uses: actions/checkout@v4
       - name: Get Stack snapshot install directory
         id: stack-snapshot
@@ -34,6 +39,17 @@ jobs:
           stack build inline-r H `
             --extra-lib-dirs="C:/Program files/R/R-$env:R_VERSION/bin/x64" `
             --extra-include-dirs="C:/Program files/R/R-$env:R_VERSION/include"
+      - name: Test
+        run: |
+          stack test inline-r `
+            --extra-lib-dirs="C:/Program files/R/R-$env:R_VERSION/bin/x64" `
+            --extra-include-dirs="C:/Program files/R/R-$env:R_VERSION/include"
+      - name: Test H
+        run: |
+          stack exec `
+            --extra-lib-dirs="C:/Program files/R/R-$env:R_VERSION/bin/x64" `
+            --extra-include-dirs="C:/Program files/R/R-$env:R_VERSION/include" `
+            -- H -- H/tests/Smoke.hs -e main
   test:
     name: Build & Test - ${{ matrix.os }} - ${{ matrix.stack_yaml }}
     strategy:
@@ -85,6 +101,10 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         run: |
           stack --nix --stack-yaml ${{ matrix.stack_yaml }} test
+      - name: Test H
+        if: ${{ runner.os == 'Linux' }}
+        run: |
+          stack --nix --stack-yaml ${{ matrix.stack_yaml }} exec -- H -- H/tests/Smoke.hs -e main
       - name: Test IHaskell jupyter notebook example
         if: ${{ runner.os == 'Linux' }}
         run: |
