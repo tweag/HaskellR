@@ -163,11 +163,12 @@ test-suite tests
     tasty-expected-failure >=0.11 && <0.13,
     tasty-hunit >=0.4.1 && <0.11,
     tasty-quickcheck >=0.4.1 && <0.12,
-    temporary >=1.2 && <1.4,
     time >=1.4 && <1.15,
     vector >=0.12.3.1 && <0.14,
   if !os(windows)
-    build-depends: unix >=2.5 && <2.9,
+    build-depends:
+      temporary >=1.2 && <1.4,
+      unix >=2.5 && <2.9,
   other-modules:
     Test.GC
     Test.FunPtr

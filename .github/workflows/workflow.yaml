@@ -98,11 +98,9 @@ jobs:
         run: |
           stack --nix --stack-yaml ${{ matrix.stack_yaml }} build
       - name: Test
-        if: ${{ runner.os == 'Linux' }}
         run: |
           stack --nix --stack-yaml ${{ matrix.stack_yaml }} test
       - name: Test H
-        if: ${{ runner.os == 'Linux' }}
         run: |
           stack --nix --stack-yaml ${{ matrix.stack_yaml }} exec -- H -- H/tests/Smoke.hs -e main
       - name: Test IHaskell jupyter notebook example
