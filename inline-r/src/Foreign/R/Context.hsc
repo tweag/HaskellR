@@ -46,7 +46,7 @@ data {-# CTYPE "Logical" #-} Logical = FALSE
                deriving (Eq, Ord, Show)
 
 instance NFData Logical where
-  rnf _ = ()
+  rnf x = x `seq` ()
 
 instance Storable Logical where
   sizeOf _       = sizeOf (undefined :: CInt)
