@@ -14,6 +14,7 @@ module Foreign.R.Context
   , Logical(..)
   ) where
 
+import Control.DeepSeq (NFData(..))
 import Data.Complex
 import qualified Data.Map as Map
 import Foreign.C
@@ -43,6 +44,9 @@ data {-# CTYPE "Logical" #-} Logical = FALSE
 -- XXX no Enum instance because NA = INT_MIN, not representable as an Int on
 -- 32-bit systems.
                deriving (Eq, Ord, Show)
+
+instance NFData Logical where
+  rnf _ = ()
 
 instance Storable Logical where
   sizeOf _       = sizeOf (undefined :: CInt)

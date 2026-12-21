@@ -410,6 +410,12 @@ vector
 vector ty = SV.fromSEXP <$> sexp ty
 
 -- | Matches a logical R vector and returns a Haskell vector.
+--
+-- R logical vectors are three-valued ('FALSE', 'TRUE', 'NA'), so the elements
+-- are 'Logical' rather than 'Bool'. If you need a
+-- @Data.Vector.Storable.Vector Bool@, convert explicitly before returning the
+-- array from the matcher and decide how to treat 'NA' (which has no 'Bool'
+-- counterpart), for example by failing or by mapping it to a chosen default.
 logicalVector :: Matcher s (SV.Vector 'R.Logical R.Logical)
 logicalVector = vector SLogical
 

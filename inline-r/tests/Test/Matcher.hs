@@ -74,6 +74,12 @@ tests = testGroup "matcher"
           s <- [r| list(c(1,2,3), c(4), numeric(0), c(5,6)) |]
           Right t <- matchOnly (P.list 2 P.realVector) s
           return t
+  , testCase "genericList: logical vectors" $
+      ((expectedLogicals @=?) =<<) $ do
+        runRegion $ do
+          s <- [r| list(c(TRUE, FALSE, NA), logical(0), c(TRUE)) |]
+          Right t <- matchOnly (P.genericList P.logicalVector) s
+          return t
   ]
 
 expectedVectors :: [V.Vector 'R.Real Double]
@@ -82,4 +88,11 @@ expectedVectors =
   , V.fromList [4]
   , V.fromList []
   , V.fromList [5, 6]
+  ]
+
+expectedLogicals :: [V.Vector 'R.Logical R.Logical]
+expectedLogicals =
+  [ V.fromList [R.TRUE, R.FALSE, R.NA]
+  , V.fromList []
+  , V.fromList [R.TRUE]
   ]

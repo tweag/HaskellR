@@ -10,7 +10,7 @@
   `complexVector`, `rawVector`).
 * `Language.R.Matcher.list` now also accepts generic R lists (@VECSXP@) in
   addition to pairlists.
-* Add an `NFData` instance for `Data.Vector.SEXP.Vector`.
+* Add an `NFData` instance for `Data.Vector.SEXP.Vector` and `Logical`.
 
 ## 1.0.3 - 2026-12-16
 
