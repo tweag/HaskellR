@@ -9,7 +9,10 @@
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE UndecidableInstances #-}
 {-# LANGUAGE ViewPatterns #-}
+{-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE DataKinds #-}
+{-# LANGUAGE TypeApplications #-}
 
 module Data.Vector.SEXP.Mutable.Internal
   ( MVector(..)
@@ -17,6 +20,10 @@ module Data.Vector.SEXP.Mutable.Internal
   , withW
   , proxyW
   , unsafeToPtr
+  , readSEXPElement
+  , writeSEXPElement
+  , copySEXPElements
+  , moveSEXPElements
   , release
   , unsafeRelease
   ) where
@@ -24,6 +31,7 @@ module Data.Vector.SEXP.Mutable.Internal
 import Control.Memory.Region
 import qualified Foreign.R as R
 
+import Control.Monad (forM_, void)
 import Control.Monad.Primitive (unsafePrimToPrim)
 import Control.Monad.R.Internal
 import Data.Int (Int32)
@@ -33,9 +41,10 @@ import Data.Singletons (fromSing, sing)
 import qualified Data.Vector.Generic.Mutable as G
 import Data.Vector.SEXP.Base
 import Foreign (Storable(..), Ptr, castPtr)
+import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (advancePtr, copyArray, moveArray)
 import Foreign.R (SEXP)
-import Foreign.R.Type (SSEXPTYPE)
+import Foreign.R.Type (IsVector, SSEXPTYPE)
 import Internal.Error
 
 -- | Mutable R vector. Represented in memory with the same header as 'SEXP'
@@ -81,27 +90,130 @@ instance (Reifies t (AcquireIO s), VECTOR s ty a) => G.MVector (W t ty) a where
 
   {-# INLINE basicUnsafeRead #-}
   basicUnsafeRead (unW -> mv) i =
-      unsafePrimToPrim $ peekElemOff (unsafeToPtr mv) i
+      unsafePrimToPrim $
+        readSEXPElement (mvectorBase mv) (fromIntegral (mvectorOffset mv) + i)
 
   {-# INLINE basicUnsafeWrite #-}
   basicUnsafeWrite (unW -> mv) i x =
-      unsafePrimToPrim $ pokeElemOff (unsafeToPtr mv) i x
+      unsafePrimToPrim $
+        writeSEXPElement (mvectorBase mv)
+                         (fromIntegral (mvectorOffset mv) + i) x
 
   {-# INLINE basicUnsafeCopy #-}
-  basicUnsafeCopy w1@(unW -> mv1) (unW -> mv2) = unsafePrimToPrim $ do
-      copyArray (unsafeToPtr mv1)
-                (unsafeToPtr mv2)
-                (G.basicLength w1)
+  basicUnsafeCopy w1@(unW -> mv1) (unW -> mv2) = unsafePrimToPrim $
+      copySEXPElements @_ @_ @_ @a
+                       (mvectorBase mv2) (fromIntegral (mvectorOffset mv2))
+                       (mvectorBase mv1) (fromIntegral (mvectorOffset mv1))
+                       (G.basicLength w1)
 
   {-# INLINE basicUnsafeMove #-}
-  basicUnsafeMove w1@(unW -> mv1) (unW -> mv2)  = unsafePrimToPrim $ do
-      moveArray (unsafeToPtr mv1)
-                (unsafeToPtr mv2)
-                (G.basicLength w1)
+  basicUnsafeMove w1@(unW -> mv1) (unW -> mv2) = unsafePrimToPrim $
+      moveSEXPElements @_ @_ @_ @a
+                       (mvectorBase mv2) (fromIntegral (mvectorOffset mv2))
+                       (mvectorBase mv1) (fromIntegral (mvectorOffset mv1))
+                       (G.basicLength w1)
 
 unsafeToPtr :: Storable a => MVector s ty a -> Ptr a
 unsafeToPtr (MVector sx off _) =
     castPtr (R.unsafeSEXPToVectorPtr sx) `advancePtr` fromIntegral off
+
+-- | Read one element of an R vector. Reads do not need a GC write barrier.
+readSEXPElement :: Storable a => SEXP s ty -> Int -> IO a
+readSEXPElement sx i =
+    peekElemOff (castPtr $ R.unsafeSEXPToVectorPtr sx) i
+
+-- | Extract a pointer-sized 'Storable' value as an R object pointer.
+elementToSEXP0 :: forall a. Storable a => a -> IO R.SEXP0
+elementToSEXP0 x
+  | sizeOf x /= sizeOf (undefined :: R.SEXP0)
+    || alignment x /= alignment (undefined :: R.SEXP0) =
+      failure "writeSEXPElement"
+              "Cannot write a non-pointer-sized value into a pointer-element vector."
+  | otherwise = alloca $ \(p :: Ptr R.SEXP0) -> do
+      poke (castPtr p :: Ptr a) x
+      peek p
+
+-- | The R vector types whose elements are pointers and therefore require a GC
+-- write barrier when written.
+isPointerElement :: R.SEXPTYPE -> Bool
+isPointerElement R.String  = True
+isPointerElement R.Vector  = True
+isPointerElement R.Expr    = True
+isPointerElement R.WeakRef = True
+isPointerElement _         = False
+
+-- | Write one element of an R vector.
+--
+-- Pointer-valued elements are written through @SET_STRING_ELT@ or
+-- @SET_VECTOR_ELT@, so R's generational GC and reference counting observe the
+-- new reference. Writing through the raw data pointer bypasses that barrier.
+writeSEXPElement :: forall s ty a. (Storable a, IsVector ty)
+                 => SEXP s ty -> Int -> a -> IO ()
+writeSEXPElement sx i x =
+  case fromSing (sing :: SSEXPTYPE ty) of
+    R.String -> do
+      p <- elementToSEXP0 x
+      R.writeString (R.unsafeCoerce sx) i (R.sexp p)
+    R.Vector -> do
+      p <- elementToSEXP0 x
+      void $ R.writeVector (R.unsafeCoerce sx :: SEXP s 'R.Vector) i
+                            (R.sexp p :: SEXP s 'R.Any)
+    R.Expr -> do
+      p <- elementToSEXP0 x
+      void $ R.writeVector (R.unsafeCoerce sx :: SEXP s 'R.Vector) i
+                            (R.sexp p :: SEXP s 'R.Any)
+    R.WeakRef -> do
+      p <- elementToSEXP0 x
+      void $ R.writeVector (R.unsafeCoerce sx :: SEXP s 'R.Vector) i
+                            (R.sexp p :: SEXP s 'R.Any)
+    _ -> pokeElemOff (castPtr $ R.unsafeSEXPToVectorPtr sx) i x
+
+-- | Copy elements between two R vectors.
+copySEXPElements :: forall s t ty a. (Storable a, IsVector ty)
+                 => SEXP s ty  -- ^ Source vector.
+                 -> Int        -- ^ Source offset.
+                 -> SEXP t ty  -- ^ Target vector.
+                 -> Int        -- ^ Target offset.
+                 -> Int        -- ^ Number of elements.
+                 -> IO ()
+copySEXPElements src srcOff dst dstOff n
+  | isPointerElement (fromSing (sing :: SSEXPTYPE ty)) =
+      forM_ [0 .. n - 1] $ \i -> do
+        x <- readSEXPElement src (srcOff + i) :: IO a
+        writeSEXPElement dst (dstOff + i) x
+  | otherwise =
+      copyArray (elementPtr dst `advancePtr` dstOff)
+                (elementPtr src `advancePtr` srcOff)
+                n
+  where
+    elementPtr :: SEXP u ty -> Ptr a
+    elementPtr = castPtr . R.unsafeSEXPToVectorPtr
+
+-- | Move elements between two R vectors, handling overlap.
+moveSEXPElements :: forall s t ty a. (Storable a, IsVector ty)
+                 => SEXP s ty  -- ^ Source vector.
+                 -> Int        -- ^ Source offset.
+                 -> SEXP t ty  -- ^ Target vector.
+                 -> Int        -- ^ Target offset.
+                 -> Int        -- ^ Number of elements.
+                 -> IO ()
+moveSEXPElements src srcOff dst dstOff n
+  | isPointerElement (fromSing (sing :: SSEXPTYPE ty)) =
+      forM_ order $ \i -> do
+        x <- readSEXPElement src (srcOff + i) :: IO a
+        writeSEXPElement dst (dstOff + i) x
+  | otherwise =
+      moveArray (elementPtr dst `advancePtr` dstOff)
+                (elementPtr src `advancePtr` srcOff)
+                n
+  where
+    elementPtr :: SEXP u ty -> Ptr a
+    elementPtr = castPtr . R.unsafeSEXPToVectorPtr
+    order
+      | R.unsexp src == R.unsexp dst
+      , dstOff > srcOff
+      , dstOff < srcOff + n = [n - 1, n - 2 .. 0]
+      | otherwise = [0 .. n - 1]
 
 proxyW :: Monad m => m (W t ty s a) -> proxy t -> m (MVector s ty a)
 proxyW m _ = fmap unW m
