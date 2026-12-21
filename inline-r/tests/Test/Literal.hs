@@ -54,6 +54,20 @@ tests = testGroup "UTCTime literal"
         Left e -> assertBool (displayException (e :: SomeException))
                     ("Not a singleton vector" `isInfixOf` displayException e)
         Right _ -> assertFailure "Expected non-singleton timestamp to be rejected"
+  , testCase "fromSomeSEXP rejects Date values" $ runRegion $ do
+      s <- [r| structure(1.0, class = "Date") |]
+      result <- io $ try (evaluate (fromSomeSEXP s :: UTCTime))
+      io $ case result of
+        Left e -> assertBool (displayException (e :: SomeException))
+                    ("Expected a POSIXct object" `isInfixOf` displayException e)
+        Right _ -> assertFailure "Expected Date value to be rejected"
+  , testCase "fromSEXP rejects unclassed numeric values" $ runRegion $ do
+      s <- mkSEXP (1.0 :: Double)
+      result <- io $ try (evaluate (fromSEXP s :: UTCTime))
+      io $ case result of
+        Left e -> assertBool (displayException (e :: SomeException))
+                    ("Expected a POSIXct object" `isInfixOf` displayException e)
+        Right _ -> assertFailure "Expected unclassed numeric value to be rejected"
   , testCase "roundtrip preserves UTCTime" $ runRegion $ do
       t' <- fromSEXP <$> mkSEXP sampleTime
       io $ sampleTime @=? t'

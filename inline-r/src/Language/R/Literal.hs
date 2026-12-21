@@ -214,6 +214,8 @@ instance Literal Double 'R.Real
 
 -- | 'UTCTime' is represented in R as a scalar @POSIXct@ object, i.e. the
 -- number of seconds since the Unix epoch (with the timezone set to UTC).
+-- Decoding requires the value to inherit from @POSIXct@; other time classes
+-- (e.g. @Date@, which counts days) and unclassed numbers are rejected.
 -- 'fromSomeSEXP' accepts both integer and double storage.
 instance Literal UTCTime 'R.Real where
     mkSEXPIO t =
@@ -228,14 +230,19 @@ instance Literal UTCTime 'R.Real where
                 R.setAttribute vec classSym cls
                 R.setAttribute vec tzoneSym tz
                 return vec
-    fromSEXP (hexp -> Real v) =
-      case SVector.toList v of
-        [x]
-          | isNaN x || isInfinite x ->
-              failure "fromSEXP" "Expected finite POSIX seconds for UTCTime."
-          | otherwise -> posixSecondsToUTCTime (realToFrac x)
-        _ -> failure "fromSEXP" "Not a singleton vector."
+    fromSEXP s@(hexp -> Real v)
+      | not (inheritsPOSIXct s) =
+          failure "fromSEXP" "Expected a POSIXct object for UTCTime."
+      | otherwise =
+          case SVector.toList v of
+            [x]
+              | isNaN x || isInfinite x ->
+                  failure "fromSEXP" "Expected finite POSIX seconds for UTCTime."
+              | otherwise -> posixSecondsToUTCTime (realToFrac x)
+            _ -> failure "fromSEXP" "Not a singleton vector."
     fromSomeSEXPLiteral sx@(SomeSEXP s)
+      | not (inheritsPOSIXct s) =
+          failure "fromSEXP" "Expected a POSIXct object for UTCTime."
       | R.typeOf s == R.Int =
           case fromSEXP (R.cast (sing :: Sing 'R.Int) sx) :: [Int32] of
             [x]
@@ -244,6 +251,16 @@ instance Literal UTCTime 'R.Real where
               | otherwise -> posixSecondsToUTCTime (fromIntegral x)
             _ -> failure "fromSEXP" "Not a singleton vector."
       | otherwise = fromSEXP (R.cast (sing :: Sing 'R.Real) sx)
+
+-- | Whether the @class@ attribute of the value contains @POSIXct@.
+inheritsPOSIXct :: SEXP s a -> Bool
+inheritsPOSIXct s = unsafePerformIO $ do
+    classSym <- withCString "class" R.install
+    let cls = R.getAttribute s classSym
+    return $ case R.typeOf cls of
+      R.String ->
+        "POSIXct" `elem` (fromSEXP (R.cast (sing :: Sing 'R.String) (SomeSEXP cls)) :: [String])
+      _ -> False
 
 instance Literal (Complex Double) 'R.Complex
 
