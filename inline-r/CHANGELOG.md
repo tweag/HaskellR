@@ -1,6 +1,17 @@
 # Change Log
 
 
+## Unreleased
+
+* Add `Language.R.Matcher.genericList` to map a matcher over all elements of
+  a generic R list without requiring a length bound.
+* Add matcher helpers to convert atomic R vectors into `Data.Vector.SEXP`
+  vectors (`vector`, `logicalVector`, `intVector`, `realVector`,
+  `complexVector`, `rawVector`).
+* `Language.R.Matcher.list` now also accepts generic R lists (@VECSXP@) in
+  addition to pairlists.
+* Add an `NFData` instance for `Data.Vector.SEXP.Vector`.
+
 ## 1.0.3 - 2026-12-16
 
 * Support for R >= 4.6

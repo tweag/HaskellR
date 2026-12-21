@@ -59,12 +59,20 @@ module Language.R.Matcher
   , charList
   , choice
   , list
+  , genericList
+  , vector
+  , logicalVector
+  , intVector
+  , realVector
+  , complexVector
+  , rawVector
   ) where
 
 import Control.Applicative (Alternative(..), optional)
 import Control.DeepSeq
 import Control.Exception (evaluate)
 import Control.Monad (guard, ap, liftM)
+import Data.Complex (Complex)
 import Data.Foldable (asum)
 import Data.Functor (void)
 import Data.Maybe (mapMaybe)
@@ -77,7 +85,7 @@ import Foreign.C.String
 import qualified Foreign.R as R
 import GHC.Generics (Generic)
 import qualified H.Prelude as H
-import H.Prelude hiding (typeOf, hexp)
+import H.Prelude hiding (typeOf, hexp, vector)
 import System.IO.Unsafe
 
 import Prelude hiding (null)
@@ -327,7 +335,16 @@ rownames = do
 choice :: [Matcher s a] -> Matcher s a
 choice = asum
 
--- | Matches a @List@ object.
+-- | Matches a pairlist or a generic R list, applying the matcher to at most
+-- the first @n@ elements.
+--
+-- A generic R list (@list(...)@) is represented as a @VECSXP@, whereas a
+-- pairlist (@LISTSXP@) is represented as linked cons cells. This helper
+-- accepts either representation; use 'genericList' if the length is unknown
+-- and all elements should be matched.
+--
+-- TODO: quite possibly this method uses linear stack space. It should be
+-- verified and fixed if this is the case.
 list
   :: Int -- ^ Upper bound on number of elements to match.
   -> Matcher s a -- ^ Matcher to apply to each element
@@ -335,15 +352,82 @@ list
 list 0 _ = return []
 list n p = choice
     [ null *> pure []
-      -- TODO: quite possibly this method uses linear stack space. It should be
-      -- verified and fixed if this is the case.
-    , hexp SList $ \case
-        List car cdr _ -> do
-          v <- with (SomeSEXP car) p
-          vs <- with (SomeSEXP cdr) $ list (n-1) p
-          return (v:vs)
-        DotDotDot _ -> fail "list: unexpected DotDotDot"
+    , pairListN n p
+    , genericListN n p
     ]
+
+pairListN
+  :: Int
+  -> Matcher s a
+  -> Matcher s [a]
+pairListN 0 _ = return []
+pairListN n p = hexp SList $ \case
+  List car cdr _ -> do
+    v <- with (SomeSEXP car) p
+    vs <- with (SomeSEXP cdr) $ pairListN (n-1) p
+    return (v:vs)
+  DotDotDot _ -> fail "pairListN: unexpected DotDotDot"
+
+-- | Matches an R generic list (the result of @list(...)@, a @VECSXP@) and
+-- applies the matcher to every element. Unlike 'list' the length does not
+-- need to be bounded and both the empty list and lists with elements of
+-- different shapes are supported.
+--
+-- For example, to convert R's @list(c(1,2), c(3))@ into a list of Haskell
+-- vectors:
+--
+-- @
+-- listOfVectors :: Matcher s [Data.Vector.SEXP.Vector 'R.Real Double]
+-- listOfVectors = genericList realVector
+--
+-- -- The vectors have lengths 2 and 1.
+-- fromR :: R s [Data.Vector.SEXP.Vector 'R.Real Double]
+-- fromR = do
+--   s <- [r| list(c(1,2), c(3)) |]
+--   either (fail . show) pure =<< matchOnly listOfVectors s
+-- @
+genericList
+  :: Matcher s a -- ^ Matcher to apply to each element
+  -> Matcher s [a]
+genericList = genericListN maxBound
+
+-- | Bounded version of 'genericList'.
+genericListN
+  :: Int
+  -> Matcher s a
+  -> Matcher s [a]
+genericListN n p = hexp SVector $ \(Vector _ v) ->
+  for (take n (SV.toList v)) $ \x ->
+    with (R.unsafeReleaseSome x) p
+
+-- | Matches an atomic vector of the given type and copies it into a Haskell
+-- 'Data.Vector.SEXP.Vector'. The result is independent of the current region
+-- and may be returned from 'matchOnly'.
+vector
+  :: SV.SVECTOR ty a
+  => SSEXPTYPE ty
+  -> Matcher s (SV.Vector ty a)
+vector ty = SV.fromSEXP <$> sexp ty
+
+-- | Matches a logical R vector and returns a Haskell vector.
+logicalVector :: Matcher s (SV.Vector 'R.Logical R.Logical)
+logicalVector = vector SLogical
+
+-- | Matches an integer R vector and returns a Haskell vector.
+intVector :: Matcher s (SV.Vector 'R.Int Int32)
+intVector = vector SInt
+
+-- | Matches a numeric R vector and returns a Haskell vector.
+realVector :: Matcher s (SV.Vector 'R.Real Double)
+realVector = vector SReal
+
+-- | Matches a complex R vector and returns a Haskell vector.
+complexVector :: Matcher s (SV.Vector 'R.Complex (Complex Double))
+complexVector = vector SComplex
+
+-- | Matches a raw R vector and returns a Haskell vector.
+rawVector :: Matcher s (SV.Vector 'R.Raw Word8)
+rawVector = vector SRaw
 
 -- | Match a factor. Returns the levels of the factor.
 factor :: Matcher s [String]

@@ -359,6 +359,9 @@ instance (Eq a, SVECTOR ty a) => Eq (Vector ty a) where
 instance (Show a, SVECTOR ty a)  => Show (Vector ty a) where
   show v = "fromList " Prelude.++ showList (toList v) ""
 
+instance (SVECTOR ty a, DeepSeq.NFData a) => DeepSeq.NFData (Vector ty a) where
+  rnf = DeepSeq.rnf . toList
+
 -- | Internal wrapper type for reflection. First type parameter is the reified
 -- type to reflect.
 newtype W t ty a = W { unW :: Vector ty a }
