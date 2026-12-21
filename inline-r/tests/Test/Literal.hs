@@ -1,3 +1,4 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE OverloadedLists #-}
 {-# LANGUAGE QuasiQuotes #-}
@@ -8,6 +9,7 @@ module Test.Literal
 
 import Control.Exception (SomeException, displayException, evaluate, try)
 import Data.List (isInfixOf)
+import Data.Singletons (sing)
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime(..), secondsToDiffTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
@@ -71,6 +73,22 @@ tests = testGroup "UTCTime literal"
   , testCase "roundtrip preserves UTCTime" $ runRegion $ do
       t' <- fromSEXP <$> mkSEXP sampleTime
       io $ sampleTime @=? t'
+  , testCase "string vector literal survives garbage collection" $ runRegion $ do
+      let xs = ["string-" ++ show i | i <- [1 .. 2000 :: Int]]
+      s <- mkSEXP xs
+      _ <- [r| gc() |]
+      io $ xs @=? (fromSEXP s :: [String])
+  , testCase "generic vector literal survives garbage collection" $ runRegion $ do
+      xs <- mapM (\i -> mkSEXP (fromIntegral i :: Double)) [1 .. 500 :: Int]
+      ys <- io $ R.withProtected
+              (R.unsafeRelease <$>
+                mkProtectedSEXPVectorIO (sing :: R.SSEXPTYPE 'R.Vector) xs)
+              $ \v -> do
+                R.gc
+                mapM (\i -> do
+                  se <- R.readVector v i
+                  return (fromSomeSEXP se :: Double)) ([0 .. 499] :: [Int])
+      io $ ([1 .. 500] :: [Double]) @=? ys
   , testCase "roundtrip preserves fractional and negative timestamps" $
       mapM_ roundtrip
         ([ posixSecondsToUTCTime 0

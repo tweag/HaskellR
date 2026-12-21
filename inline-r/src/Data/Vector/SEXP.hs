@@ -22,6 +22,7 @@
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE DeriveFunctor #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE FlexibleInstances #-}
@@ -298,7 +299,6 @@ import qualified Control.DeepSeq as DeepSeq
 import Data.Word ( Word8 )
 import Foreign ( Storable, Ptr, castPtr, peekElemOff )
 import Foreign.ForeignPtr (ForeignPtr, withForeignPtr)
-import Foreign.Marshal.Array ( copyArray )
 import qualified GHC.Foreign as GHC
 import qualified GHC.ForeignPtr as GHC
 import GHC.IO.Encoding.UTF8
@@ -402,9 +402,12 @@ instance (Reifies t (AcquireIO s), SVECTOR ty a) => G.Vector (W t ty) a where
   {-# INLINE basicUnsafeCopy #-}
   basicUnsafeCopy mv v =
       unsafePrimToPrim $
-        copyArray (Mutable.unsafeToPtr (Mutable.unW mv))
-                  (unsafeToPtr (unW v))
-                  (G.basicLength v)
+        withForeignSEXP (vectorBase (unW v)) $ \src ->
+          Mutable.copySEXPElements @_ @_ @_ @a
+            src (fromIntegral (vectorOffset (unW v)))
+            (Mutable.mvectorBase (Mutable.unW mv))
+            (fromIntegral (Mutable.mvectorOffset (Mutable.unW mv)))
+            (G.basicLength v)
   {-# INLINE elemseq #-}
   elemseq _ = seq
 

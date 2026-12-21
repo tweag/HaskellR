@@ -107,6 +107,7 @@ module Foreign.R
   , unsafeSEXPToVectorPtr
   , readVector
   , writeVector
+  , writeString
     -- * Evaluation
   , eval
   , tryEval
@@ -308,7 +309,17 @@ writeVector :: R.IsGenericVector a => SEXP s a -> Int -> SEXP s b -> IO (SEXP s 
 writeVector (unsexp -> a) (fromIntegral -> n) (unsexp -> b) = sexp <$>
   [CU.exp| SEXP { SET_VECTOR_ELT($(SEXP a),$(int n), $(SEXP b)) } |]
 
+-- | Set an element of a string vector. This uses @SET_STRING_ELT@ so that R's
+-- write barrier is honored for pointer-valued elements.
+writeString :: SEXP s 'R.String -> Int -> SEXP s 'R.Char -> IO ()
+writeString (unsexp -> a) (fromIntegral -> n) (unsexp -> b) =
+  [CU.exp| void { SET_STRING_ELT($(SEXP a),$(int n), $(SEXP b)) } |]
+
 -- | Extract the data pointer from a vector.
+--
+-- Do not write pointer-valued elements through this pointer: doing so bypasses
+-- R's garbage collector write barrier. Use 'writeString' for string vectors and
+-- 'writeVector' for generic vectors instead.
 unsafeSEXPToVectorPtr :: SEXP s a -> Ptr ()
 unsafeSEXPToVectorPtr (unsexp -> s) =
   [C.pure| void * { inline_r_dataptr( $(SEXP s) ) } |]

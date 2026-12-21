@@ -39,6 +39,7 @@ import           Control.Memory.Region
 import           Control.Monad.R.Class
 import qualified Data.Vector.SEXP as SVector
 import qualified Data.Vector.SEXP.Mutable as SMVector
+import qualified Data.Vector.SEXP.Mutable.Internal as SMInternal
 import qualified Foreign.R as R
 import qualified Foreign.R.Internal as R (somesexp)
 import           Foreign.R.Type ( IsVector, SSEXPTYPE )
@@ -62,9 +63,9 @@ import Data.Text (Text)
 import qualified Data.Text.Encoding as T
 import Data.Time.Clock (UTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
-import Foreign          ( FunPtr, castPtr )
+import Foreign          ( FunPtr )
 import Foreign.C.String ( withCString )
-import Foreign.Storable ( Storable, pokeElemOff )
+import Foreign.Storable ( Storable )
 import qualified GHC.Foreign as GHC
 import GHC.IO.Encoding.UTF8
 import System.IO.Unsafe ( unsafePerformIO )
@@ -123,8 +124,8 @@ mkSEXPVectorIO :: (Storable (SVector.ElemRep s a), IsVector a)
                -> IO (SEXP s a)
 mkSEXPVectorIO ty allocators =
     R.withProtected (R.allocVector ty $ length allocators) $ \vec -> do
-      let ptr = castPtr $ R.unsafeSEXPToVectorPtr vec
-      zipWithM_ (\i -> (>>= pokeElemOff ptr i)) [0..] allocators
+      zipWithM_ (\i alloc -> alloc >>= SMInternal.writeSEXPElement vec i)
+                [0..] allocators
       return vec
 
 {-# NOINLINE mkProtectedSEXPVector #-}
@@ -141,8 +142,7 @@ mkProtectedSEXPVectorIO :: IsVector b
 mkProtectedSEXPVectorIO ty xs = do
     mapM_ (void . R.protect) xs
     z <- R.withProtected (R.allocVector ty $ length xs) $ \vec -> do
-           let ptr = castPtr $ R.unsafeSEXPToVectorPtr vec
-           zipWithM_ (pokeElemOff ptr) [0..] xs
+           zipWithM_ (\i x -> SMInternal.writeSEXPElement vec i x) [0..] xs
            return vec
     R.unprotect (length xs)
     return z
