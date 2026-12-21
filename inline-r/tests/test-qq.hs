@@ -21,10 +21,12 @@ import Control.Memory.Region
 import Data.Text (Text)
 
 import Control.Applicative
+import Control.Exception (evaluate)
 import Control.Monad.Trans (liftIO)
 import Data.Int
 import Data.Singletons (sing)
 import Test.Tasty.HUnit hiding ((@=?))
+import System.IO.Unsafe (unsafePerformIO)
 import Prelude -- Silence AMP warning
 
 hFib :: SEXP s 'R.Int -> R s (SEXP s 'R.Int)
@@ -35,8 +37,18 @@ hFib n = (`R.asTypeOf` n) <$> [r| hFib_hs(n_hs - 1L) + hFib_hs(n_hs - 2L) |]
 -- | Version of '(@=?)' that works in the R monad.
 (@=?) :: Literal a b => String -> a -> R s ()
 expected @=? actual = liftIO $ do
-    let actualstr = cast SString [rsafe| deparse(actual_hs) |]
-    assertEqual "" expected (fromSEXP actualstr)
+    actualstr <- withSomeForeignSEXP [rsafe| deparse(actual_hs) |] $ \sx -> do
+      let str = fromSEXP (cast SString (R.SomeSEXP sx)) :: String
+      _ <- evaluate (length str)
+      return str
+    assertEqual "" expected actualstr
+
+-- Convert a managed R value into a first-order Haskell value while it is
+-- pinned by 'withSomeForeignSEXP'.
+rsafeTo :: forall a b. Literal a b => SomeForeignSEXP -> a
+rsafeTo fs = unsafePerformIO $
+    withSomeForeignSEXP fs $ \sx ->
+      evaluate (fromSomeSEXP (R.SomeSEXP sx) :: a)
 
 main :: IO ()
 main = H.withEmbeddedR H.defaultConfig $ H.runRegion $ do
@@ -48,11 +60,11 @@ main = H.withEmbeddedR H.defaultConfig $ H.runRegion $ do
 
     ("1" @=?) =<< [r| 1 |]
 
-    ("1" @=?) =<< return [rsafe| 1 |]
+    ("1" @=?) (rsafeTo [rsafe| 1 |] :: Double)
 
     ("3" @=?) =<< [r| 1 + 2 |]
 
-    ("3" @=?) =<< return [rsafe| base::`+`(1, 2) |]
+    ("3" @=?) (rsafeTo [rsafe| base::`+`(1, 2) |] :: Double)
 
     ("c(\"1\", \"2\", \"3\")" @=?) =<< [r| c(1,2,"3") |]
 

@@ -57,22 +57,19 @@ piggybacks Haskell's GC to notify R's GC when it is safe to deallocate
 a value.
 
 ~~~ haskell
-automatic :: MonadR m => R.SEXP s a -> m (R.SEXP G a)
+automatic :: MonadR m => R.SEXP s a -> m (ForeignSEXP a)
 ~~~
 
 In this way, values may be deallocated far earlier than reaching the
 end of a region: As soon as Haskell's GC recognizes a value to no
 longer be reachable, and if the R GC agrees, the value is prone to be
-deallocated. Because automatic values have a lifetime independent of
-the scope of the current region, they are tagged with the global
-region `G` (a type synonym for `GlobalRegion`).
-
-For example:
+deallocated. The returned `ForeignSEXP` owns the R object. Use
+`withForeignSEXP` to access the underlying `SEXP` for the duration of a
+callback:
 
 ~~~ haskell
-do x <- [r| 1:1000 |]
-   y <- [r| 2 |]
-   return $ automatic [r| x_hs * y_hs |]
+do fs <- automatic =<< [r| x_hs * y_hs |]
+   withForeignSEXP fs $ \sx -> ...
 ~~~
 
 Automatic values can be mixed freely with other values.
