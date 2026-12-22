@@ -3,6 +3,8 @@
 #include "missing_r.h"
 #include <R.h>
 #include <R_ext/Rdynload.h>
+#include <stdio.h>
+#include <string.h>
 
 R_xlen_t inline_r_truelength(SEXP x)
 {
@@ -39,23 +41,6 @@ static void freeHsSEXP(SEXP extPtr)
 	hs_free_fun_ptr(R_ExternalPtrAddr(extPtr));
 }
 
-SEXP funPtrToSEXP(DL_FUNC pf)
-{
-	static SEXP callsym, functionsym, nativesym;
-	if(!callsym) callsym = install(".Call");
-	if(!functionsym) functionsym = install("function");
-	if(!nativesym) nativesym = install("native symbol");
-	SEXP value, formals;
-
-	PROTECT(value = R_MakeExternalPtr(pf, nativesym, R_NilValue));
-	R_RegisterCFinalizerEx(value, freeHsSEXP, TRUE);
-	PROTECT(value = lang3(callsym, value, R_DotsSymbol));
-	PROTECT(formals = CONS(R_MissingArg, R_NilValue));
-	SET_TAG(formals, R_DotsSymbol);
-	PROTECT(value = lang4(functionsym, formals, value, R_NilValue));
-	UNPROTECT(4);
-	return value;
-}
 
 // XXX Initializing isRInitialized to 0 here causes GHCi to fail with
 // a linking error in Windows x64. But initializing to 2 poses no
@@ -321,5 +306,258 @@ int inline_r_length(SEXP x, int *failed)
 {
 	struct inline_r_length_call c = { x, 0 };
 	*failed = inline_r_toplevel_call(inline_r_length_body, &c);
+	return c.result;
+}
+
+
+/* ---------------------------------------------------------------------------
+ * Haskell callbacks invoked from R.
+ *
+ * Each Haskell callback is called through a C trampoline. The trampoline runs
+ * the Haskell function, then checks whether the Haskell side caught an
+ * exception. If so, it raises an R error after the Haskell callback has
+ * returned, so the longjmp never unwinds Haskell stack frames.
+ *
+ * The fast path supports arities up to INLINE_R_FAST_MAX_ARITY with one C
+ * trampoline per arity. Its R-side function has exactly that arity, so R
+ * itself rejects calls with too few or too many arguments before the trampoline
+ * is reached. For higher arities the R wrapper is variadic and passes all
+ * arguments as one R list to inline_r_trampoline_list; the Haskell decoder
+ * checks the count and raises an R error when it does not match.
+ * ------------------------------------------------------------------------- */
+
+#define INLINE_R_FAST_MAX_ARITY 12
+
+static char inline_r_callback_error_message[4096];
+static int inline_r_callback_failed = 0;
+
+SEXP inline_r_set_callback_error(const char *message)
+{
+	size_t len;
+
+	if (message == NULL || message[0] == '\0')
+		message = "Haskell exception";
+	len = strlen(message);
+	if (len >= sizeof inline_r_callback_error_message)
+		len = sizeof inline_r_callback_error_message - 1;
+	memcpy(inline_r_callback_error_message, message, len);
+	inline_r_callback_error_message[len] = '\0';
+	inline_r_callback_failed = 1;
+	return R_NilValue;
+}
+
+static void inline_r_callback_begin(void)
+{
+	inline_r_callback_failed = 0;
+	inline_r_callback_error_message[0] = '\0';
+}
+
+static void inline_r_callback_end(void)
+{
+	char message[sizeof inline_r_callback_error_message];
+
+	if (!inline_r_callback_failed)
+		return;
+	memcpy(message, inline_r_callback_error_message, sizeof message);
+	message[sizeof message - 1] = '\0';
+	inline_r_callback_failed = 0;
+	inline_r_callback_error_message[0] = '\0';
+	Rf_error("%s", message);
+}
+
+typedef SEXP (*inline_r_hs0)(void);
+typedef SEXP (*inline_r_hs1)(SEXP);
+typedef SEXP (*inline_r_hs2)(SEXP, SEXP);
+typedef SEXP (*inline_r_hs3)(SEXP, SEXP, SEXP);
+typedef SEXP (*inline_r_hs4)(SEXP, SEXP, SEXP, SEXP);
+typedef SEXP (*inline_r_hs5)(SEXP, SEXP, SEXP, SEXP, SEXP);
+typedef SEXP (*inline_r_hs6)(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+typedef SEXP (*inline_r_hs7)(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+typedef SEXP (*inline_r_hs8)(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+typedef SEXP (*inline_r_hs9)(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+typedef SEXP (*inline_r_hs10)(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+typedef SEXP (*inline_r_hs11)(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+typedef SEXP (*inline_r_hs12)(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+
+#define INLINE_R_TRAMPOLINE(N, PARAMS, CALL_ARGS) \
+SEXP inline_r_trampoline##N PARAMS { \
+	inline_r_hs##N fn = (inline_r_hs##N) R_ExternalPtrAddr(fnptr); \
+	SEXP result; \
+	inline_r_callback_begin(); \
+	result = fn CALL_ARGS; \
+	inline_r_callback_end(); \
+	return result; \
+}
+
+INLINE_R_TRAMPOLINE(0, (SEXP fnptr), ())
+INLINE_R_TRAMPOLINE(1, (SEXP fnptr, SEXP a1), (a1))
+INLINE_R_TRAMPOLINE(2, (SEXP fnptr, SEXP a1, SEXP a2), (a1, a2))
+INLINE_R_TRAMPOLINE(3, (SEXP fnptr, SEXP a1, SEXP a2, SEXP a3), (a1, a2, a3))
+INLINE_R_TRAMPOLINE(4, (SEXP fnptr, SEXP a1, SEXP a2, SEXP a3, SEXP a4), (a1, a2, a3, a4))
+INLINE_R_TRAMPOLINE(5, (SEXP fnptr, SEXP a1, SEXP a2, SEXP a3, SEXP a4, SEXP a5), (a1, a2, a3, a4, a5))
+INLINE_R_TRAMPOLINE(6, (SEXP fnptr, SEXP a1, SEXP a2, SEXP a3, SEXP a4, SEXP a5, SEXP a6), (a1, a2, a3, a4, a5, a6))
+INLINE_R_TRAMPOLINE(7, (SEXP fnptr, SEXP a1, SEXP a2, SEXP a3, SEXP a4, SEXP a5, SEXP a6, SEXP a7), (a1, a2, a3, a4, a5, a6, a7))
+INLINE_R_TRAMPOLINE(8, (SEXP fnptr, SEXP a1, SEXP a2, SEXP a3, SEXP a4, SEXP a5, SEXP a6, SEXP a7, SEXP a8), (a1, a2, a3, a4, a5, a6, a7, a8))
+INLINE_R_TRAMPOLINE(9, (SEXP fnptr, SEXP a1, SEXP a2, SEXP a3, SEXP a4, SEXP a5, SEXP a6, SEXP a7, SEXP a8, SEXP a9), (a1, a2, a3, a4, a5, a6, a7, a8, a9))
+INLINE_R_TRAMPOLINE(10, (SEXP fnptr, SEXP a1, SEXP a2, SEXP a3, SEXP a4, SEXP a5, SEXP a6, SEXP a7, SEXP a8, SEXP a9, SEXP a10), (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10))
+INLINE_R_TRAMPOLINE(11, (SEXP fnptr, SEXP a1, SEXP a2, SEXP a3, SEXP a4, SEXP a5, SEXP a6, SEXP a7, SEXP a8, SEXP a9, SEXP a10, SEXP a11), (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11))
+INLINE_R_TRAMPOLINE(12, (SEXP fnptr, SEXP a1, SEXP a2, SEXP a3, SEXP a4, SEXP a5, SEXP a6, SEXP a7, SEXP a8, SEXP a9, SEXP a10, SEXP a11, SEXP a12), (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12))
+
+/* Generic fallback trampoline. The R-side wrapper passes a single R list
+ * containing all user arguments; the Haskell callback decodes and applies the
+ * function according to its type and checks the argument count. */
+SEXP inline_r_trampoline_list(SEXP fnptr, SEXP argsList)
+{
+	inline_r_hs1 fn = (inline_r_hs1) R_ExternalPtrAddr(fnptr);
+	SEXP result;
+	inline_r_callback_begin();
+	result = fn(argsList);
+	inline_r_callback_end();
+	return result;
+}
+
+static DL_FUNC inline_r_trampoline_for_arity(int arity)
+{
+	switch (arity) {
+	case 0: return (DL_FUNC) inline_r_trampoline0;
+	case 1: return (DL_FUNC) inline_r_trampoline1;
+	case 2: return (DL_FUNC) inline_r_trampoline2;
+	case 3: return (DL_FUNC) inline_r_trampoline3;
+	case 4: return (DL_FUNC) inline_r_trampoline4;
+	case 5: return (DL_FUNC) inline_r_trampoline5;
+	case 6: return (DL_FUNC) inline_r_trampoline6;
+	case 7: return (DL_FUNC) inline_r_trampoline7;
+	case 8: return (DL_FUNC) inline_r_trampoline8;
+	case 9: return (DL_FUNC) inline_r_trampoline9;
+	case 10: return (DL_FUNC) inline_r_trampoline10;
+	case 11: return (DL_FUNC) inline_r_trampoline11;
+	case 12: return (DL_FUNC) inline_r_trampoline12;
+	default: return NULL;
+	}
+}
+
+static SEXP inline_r_make_function(DL_FUNC pf, int arity)
+{
+	static SEXP callsym, functionsym, nativesym;
+	SEXP hsPtr, trampPtr, formals, body, value;
+	SEXP syms[INLINE_R_FAST_MAX_ARITY];
+	DL_FUNC trampoline;
+	int i, nprotect = 0;
+
+	if (!callsym) callsym = install(".Call");
+	if (!functionsym) functionsym = install("function");
+	if (!nativesym) nativesym = install("native symbol");
+
+	if (arity < 0 || arity > INLINE_R_FAST_MAX_ARITY)
+		return R_NilValue;
+
+	trampoline = inline_r_trampoline_for_arity(arity);
+	if (trampoline == NULL)
+		return R_NilValue;
+
+	hsPtr = PROTECT(R_MakeExternalPtr(pf, R_NilValue, R_NilValue));
+	nprotect++;
+	R_RegisterCFinalizerEx(hsPtr, freeHsSEXP, TRUE);
+
+	trampPtr = PROTECT(R_MakeExternalPtr(trampoline, nativesym, R_NilValue));
+	nprotect++;
+
+	for (i = 0; i < arity; i++) {
+		char name[16];
+		snprintf(name, sizeof name, "a%d", i + 1);
+		syms[i] = PROTECT(Rf_install(name));
+		nprotect++;
+	}
+
+	formals = R_NilValue;
+	for (i = arity - 1; i >= 0; i--) {
+		SEXP node = PROTECT(CONS(R_MissingArg, formals));
+		nprotect++;
+		SET_TAG(node, syms[i]);
+		formals = node;
+	}
+
+	body = R_NilValue;
+	for (i = arity - 1; i >= 0; i--) {
+		body = PROTECT(LCONS(syms[i], body));
+		nprotect++;
+	}
+	body = PROTECT(LCONS(hsPtr, body));
+	nprotect++;
+	body = PROTECT(LCONS(trampPtr, body));
+	nprotect++;
+	body = PROTECT(LCONS(callsym, body));
+	nprotect++;
+
+	value = PROTECT(lang4(functionsym, formals, body, R_NilValue));
+	nprotect++;
+	UNPROTECT(nprotect);
+	return value;
+}
+
+struct inline_r_make_function_call { DL_FUNC pf; int arity; SEXP result; };
+
+static void inline_r_make_function_body(void *data)
+{
+	struct inline_r_make_function_call *c =
+		(struct inline_r_make_function_call *) data;
+	c->result = inline_r_make_function(c->pf, c->arity);
+}
+
+SEXP inline_r_funPtrToSEXP(DL_FUNC pf, int arity, int *failed)
+{
+	struct inline_r_make_function_call c = { pf, arity, R_NilValue };
+	*failed = inline_r_toplevel_call(inline_r_make_function_body, &c);
+	return c.result;
+}
+
+static SEXP inline_r_make_list_function(DL_FUNC pf)
+{
+	static SEXP callsym, functionsym, nativesym, listsym;
+	SEXP hsPtr, trampPtr, formals, listCall, body, value;
+	int nprotect = 0;
+
+	if (!callsym) callsym = install(".Call");
+	if (!functionsym) functionsym = install("function");
+	if (!nativesym) nativesym = install("native symbol");
+	if (!listsym) listsym = install("list");
+
+	hsPtr = PROTECT(R_MakeExternalPtr(pf, R_NilValue, R_NilValue));
+	nprotect++;
+	R_RegisterCFinalizerEx(hsPtr, freeHsSEXP, TRUE);
+
+	trampPtr = PROTECT(R_MakeExternalPtr((DL_FUNC) inline_r_trampoline_list,
+	                                    nativesym, R_NilValue));
+	nprotect++;
+
+	formals = PROTECT(CONS(R_MissingArg, R_NilValue));
+	nprotect++;
+	SET_TAG(formals, R_DotsSymbol);
+
+	listCall = PROTECT(lang2(Rf_findFun(listsym,R_BaseEnv), R_DotsSymbol));
+	nprotect++;
+
+	body = PROTECT(lang4(callsym, trampPtr, hsPtr, listCall));
+	nprotect++;
+
+	value = PROTECT(lang4(functionsym, formals, body, R_NilValue));
+	nprotect++;
+	UNPROTECT(nprotect);
+	return value;
+}
+
+struct inline_r_make_list_function_call { DL_FUNC pf; SEXP result; };
+
+static void inline_r_make_list_function_body(void *data)
+{
+	struct inline_r_make_list_function_call *c =
+		(struct inline_r_make_list_function_call *) data;
+	c->result = inline_r_make_list_function(c->pf);
+}
+
+SEXP inline_r_funPtrToSEXPList(DL_FUNC pf, int *failed)
+{
+	struct inline_r_make_list_function_call c = { pf, R_NilValue };
+	*failed = inline_r_toplevel_call(inline_r_make_list_function_body, &c);
 	return c.result;
 }

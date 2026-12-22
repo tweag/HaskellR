@@ -41,7 +41,7 @@ import qualified Data.Vector.SEXP as SVector
 import qualified Data.Vector.SEXP.Mutable as SMVector
 import qualified Data.Vector.SEXP.Mutable.Internal as SMInternal
 import qualified Foreign.R as R
-import qualified Foreign.R.Internal as R (somesexp)
+import qualified Foreign.R.Internal as R (somesexp, callRFallible)
 import           Foreign.R.Type ( IsVector, SSEXPTYPE )
 import           Foreign.R ( SEXP, SomeSEXP(..) )
 import           Foreign.R.Error ( RError(..) )
@@ -53,6 +53,7 @@ import           Language.R.Instance
 import           Language.R.Internal.FunWrappers
 import           Language.R.Internal.FunWrappers.TH
 
+import Data.Proxy ( Proxy(..) )
 import Data.Singletons ( Sing, SingI, fromSing, sing )
 
 import Control.DeepSeq ( NFData )
@@ -66,8 +67,9 @@ import qualified Data.Text as Txt
 import qualified Data.Text.Encoding as T
 import Data.Time.Clock (UTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
-import Foreign          ( FunPtr )
+import Foreign          ( FunPtr, Ptr )
 import Foreign.C.String ( withCString )
+import Foreign.C.Types ( CInt )
 import Foreign.Storable ( Storable )
 import qualified GHC.Foreign as GHC
 import GHC.IO.Encoding.UTF8
@@ -311,7 +313,7 @@ instance (NFData c, Literal a a0, Literal b b0, Literal c c0)
     fromSEXP = unimplemented "Literal (a -> b -> IO c) fromSEXP"
 
 -- | A class for functions that can be converted to functions on SEXPs.
-class HFunWrap a b | a -> b where
+class (SafeWrapper b, WrapperArity b) => HFunWrap a b | a -> b where
     hFunWrap :: a -> b
 
 instance (NFData a, Literal a la) => HFunWrap (R s a) (IO R.SEXP0) where
@@ -321,10 +323,60 @@ instance (Literal a la, HFunWrap b wb)
          => HFunWrap (a -> b) (R.SEXP0 -> wb) where
     hFunWrap f a = hFunWrap $ f $! fromSEXP (R.cast sing (R.somesexp a) :: SEXP s la)
 
-foreign import ccall "missing_r.h funPtrToSEXP" funPtrToSEXP
-    :: FunPtr a -> IO (SEXP s 'R.ExtPtr)
+-- | List-based application for the generic, unbounded-arity callback path.
+-- The R wrapper passes all arguments as one R list; the function's type
+-- determines how many elements are consumed and the base case rejects any
+-- left-over arguments.
+class HFunList a where
+    hFunList :: a -> [R.SEXP0] -> IO R.SEXP0
 
-funToSEXP :: HFunWrap a b => (b -> IO (FunPtr b)) -> a -> IO (SEXP s 'R.ExtPtr)
-funToSEXP w x = funPtrToSEXP =<< w (hFunWrap x)
+instance (NFData a, Literal a la) => HFunList (R s a) where
+    hFunList a [] = fmap R.unsexp $ (mkSEXPIO $!) =<< unsafeRunRegion a
+    hFunList _ _ = throwIO $ RError "Wrong number of arguments to Haskell function."
+
+instance (Literal a la, HFunList b) => HFunList (a -> b) where
+    hFunList f (x:xs) =
+      hFunList (f $! fromSEXP (R.cast sing (R.somesexp x) :: SEXP s la)) xs
+    hFunList _ [] = throwIO $ RError "Wrong number of arguments to Haskell function."
+
+readArgumentList :: R.SEXP0 -> IO [R.SEXP0]
+readArgumentList args0 = do
+    let vec = R.sexp args0 :: SEXP V 'R.Vector
+    n <- R.length vec
+    mapM (\i -> do
+        SomeSEXP x <- R.readVector vec i
+        return (R.unsexp x)) ([0 .. fromIntegral n - 1] :: [Int])
+
+foreign import ccall "missing_r.h inline_r_funPtrToSEXP" funPtrToSEXP
+    :: FunPtr a -> Int -> Ptr CInt -> IO (SEXP s 'R.ExtPtr)
+
+foreign import ccall "missing_r.h inline_r_funPtrToSEXPList" funPtrToSEXPList
+    :: FunPtr a -> Ptr CInt -> IO (SEXP s 'R.ExtPtr)
+
+funToSEXP :: forall a b s. HFunWrap a b
+          => (b -> IO (FunPtr b))
+          -> a
+          -> IO (SEXP s 'R.ExtPtr)
+funToSEXP w x = do
+    fp <- w (safeWrapper (hFunWrap x))
+    R.callRFallible "funPtrToSEXP" $ \failed ->
+      funPtrToSEXP fp (wrapperArity (Proxy :: Proxy b)) failed
+
+-- | Generic fallback for function arities above the generated fast path.
+funToSEXPList :: forall a s. HFunList a => a -> IO (SEXP s 'R.ExtPtr)
+funToSEXPList f = do
+    fp <- wrap1 (safeWrapper (applyList f))
+    R.callRFallible "funPtrToSEXPList" $ \failed -> funPtrToSEXPList fp failed
+  where
+    applyList :: a -> R.SEXP0 -> IO R.SEXP0
+    applyList fn args0 = do
+      args <- readArgumentList args0
+      hFunList fn args
+
+-- | Fallback Literal instance for function types beyond the generated arities.
+instance {-# OVERLAPPABLE #-} HFunList (a -> b)
+         => Literal (a -> b) 'R.ExtPtr where
+    mkSEXPIO = funToSEXPList
+    fromSEXP = unimplemented "Literal function fromSEXP"
 
 $(thWrapperLiterals 3 12)

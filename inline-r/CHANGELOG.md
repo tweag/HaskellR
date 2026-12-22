@@ -31,6 +31,13 @@
   `RError` exceptions instead of longjmping through Haskell frames. Validate
   vector lengths, string lengths and vector indices on the Haskell side, and
   reject `Text` literals containing NUL characters before calling R.
+* Catch exceptions escaping Haskell callbacks exported to R and turn them into
+  R errors. Generate the R-side wrapper with the callback's real arity so calls
+  with too few or too many arguments are rejected by R instead of reaching a
+  mismatched C callback.
+* Support Haskell callbacks of arbitrary arity: keep the direct per-arity
+  trampolines for arities up to 12, and use a generic trampoline passing the
+  arguments as an R list for higher arities.
 * Add `Language.R.Matcher.genericList` to map a matcher over all elements of
   a generic R list without requiring a length bound.
 * Add matcher helpers to convert atomic R vectors into `Data.Vector.SEXP`
