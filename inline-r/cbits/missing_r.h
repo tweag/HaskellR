@@ -56,8 +56,18 @@ SEXP inline_r_writeVector(SEXP x, int i, SEXP value, int *failed);
 void inline_r_writeString(SEXP x, int i, SEXP value, int *failed);
 int inline_r_length(SEXP x, int *failed);
 
-/* Create a variadic R function given any function pointer. */
-SEXP funPtrToSEXP(DL_FUNC pf);
+/* Create an R function of the given arity that calls the Haskell function
+ * pointer pf. The call is guarded so R API errors do not cross Haskell frames. */
+SEXP inline_r_funPtrToSEXP(DL_FUNC pf, int arity, int *failed);
+
+/* Create a variadic R function that passes all arguments as one R list to the
+ * Haskell function pointer pf. Used for callback arities above the fast-path
+ * bound. */
+SEXP inline_r_funPtrToSEXPList(DL_FUNC pf, int *failed);
+
+/* Record an exception raised by a Haskell callback. The C trampoline checks
+ * this state after the callback returns and raises an R error. */
+SEXP inline_r_set_callback_error(const char *message);
 
 /* Indicates whether R has been initialized. */
 extern int isRInitialized;
