@@ -8,8 +8,10 @@ module Test.Literal
   where
 
 import Control.Exception (SomeException, displayException, evaluate, try)
+import Control.Memory.Region (V)
 import Data.List (isInfixOf)
 import Data.Singletons (sing)
+import qualified Data.Text as T
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime(..), secondsToDiffTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
@@ -89,6 +91,36 @@ tests = testGroup "UTCTime literal"
                   se <- R.readVector v i
                   return (fromSomeSEXP se :: Double)) ([0 .. 499] :: [Int])
       io $ ([1 .. 500] :: [Double]) @=? ys
+  , testCase "Text literal rejects embedded NUL" $ runRegion $ do
+      result <- io $ (try (mkSEXPIO (T.pack "a\0b") >>= evaluate . fromSEXP)
+                  :: IO (Either SomeException String))
+      io $ case result of
+        Left e -> assertBool (displayException (e :: SomeException))
+                    ("NUL" `isInfixOf` displayException e)
+        Right _ -> assertFailure "Expected Text literal with NUL to be rejected"
+  , testCase "allocVector rejects negative length" $ runRegion $ do
+      result <- io $ (try (R.allocVector (sing :: R.SSEXPTYPE 'R.Int) (-1))
+                  :: IO (Either SomeException (R.SEXP V 'R.Int)))
+      io $ case result of
+        Left e -> assertBool (displayException (e :: SomeException))
+                    ("negative" `isInfixOf` displayException e)
+        Right _ -> assertFailure "Expected negative vector length to be rejected"
+  , testCase "readVector rejects out-of-range index" $ runRegion $ do
+      result <- io $
+        R.withProtected (R.allocVector (sing :: R.SSEXPTYPE 'R.Vector) 1) $ \v ->
+          try (R.readVector v 1 >> return ()) :: IO (Either SomeException ())
+      io $ case result of
+        Left _ -> return ()
+        Right _ -> assertFailure "Expected out-of-range vector read to fail"
+  , testCase "readVector converts R errors to RError" $ runRegion $ do
+      result <- io $
+        R.withProtected (R.allocVector (sing :: R.SSEXPTYPE 'R.String) 1) $ \v ->
+          try (R.readVector (R.unsafeCoerce v :: R.SEXP V 'R.Vector) 0 >> return ())
+            :: IO (Either SomeException ())
+      io $ case result of
+        Left e -> assertBool (displayException (e :: SomeException))
+                    ("VECTOR_ELT" `isInfixOf` displayException e)
+        Right _ -> assertFailure "Expected invalid VECTOR_ELT call to fail"
   , testCase "roundtrip preserves fractional and negative timestamps" $
       mapM_ roundtrip
         ([ posixSecondsToUTCTime 0

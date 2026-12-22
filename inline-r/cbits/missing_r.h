@@ -41,6 +41,21 @@ void *inline_r_dataptr(SEXP x);
 /* TRUELENGTH is no longer exported by libR as of R 4.6. */
 R_xlen_t inline_r_truelength(SEXP x);
 
+/* Fallible R API calls, run under R_ToplevelExec so that R errors do not
+ * longjmp through Haskell stack frames. Each sets *failed to a non-zero value
+ * and leaves the error message available through R_curErrorBuf when the R call
+ * fails. */
+SEXP inline_r_allocVector(SEXPTYPE type, int n, int *failed);
+SEXP inline_r_mkCharCE(const char *value, cetype_t ce, int *failed);
+SEXP inline_r_mkCharLenCE(const char *value, int len, cetype_t ce, int *failed);
+SEXP inline_r_setAttrib(SEXP x, SEXP name, SEXP value, int *failed);
+SEXP inline_r_findFun(SEXP sym, SEXP env, int *failed);
+SEXP inline_r_protect(SEXP x, int *failed);
+SEXP inline_r_readVector(SEXP x, int i, int *failed);
+SEXP inline_r_writeVector(SEXP x, int i, SEXP value, int *failed);
+void inline_r_writeString(SEXP x, int i, SEXP value, int *failed);
+int inline_r_length(SEXP x, int *failed);
+
 /* Create a variadic R function given any function pointer. */
 SEXP funPtrToSEXP(DL_FUNC pf);
 

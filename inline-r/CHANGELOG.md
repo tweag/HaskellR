@@ -25,6 +25,12 @@
 * Replace `unsafeInlineIO` with `unsafePerformIO` for `hexp`, `typeOf`,
   vector indexing/conversion helpers and `unsafeWithByteString`, preventing GHC
   from duplicating effectful R operations such as `R_PreserveObject`.
+* Guard fallible R API calls (`allocVector`, `mkCharCE`, `mkCharLenCE`,
+  `setAttribute`, `findFun`, `protect`, `readVector`, `writeVector`,
+  `writeString` and `length`) with `R_ToplevelExec`, converting R errors into
+  `RError` exceptions instead of longjmping through Haskell frames. Validate
+  vector lengths, string lengths and vector indices on the Haskell side, and
+  reject `Text` literals containing NUL characters before calling R.
 * Add `Language.R.Matcher.genericList` to map a matcher over all elements of
   a generic R list without requiring a length bound.
 * Add matcher helpers to convert atomic R vectors into `Data.Vector.SEXP`

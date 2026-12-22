@@ -22,9 +22,12 @@ import Foreign.R.Context (SEXP0(..))
 
 import Control.Applicative
 import Control.DeepSeq (NFData(..))
+import Control.Exception (throwIO)
 import Data.Singletons (fromSing)
 import Foreign (Ptr, castPtr, Storable(..))
 import Foreign.C
+import Foreign.Marshal.Alloc (alloca)
+import Foreign.R.Error (RError(..))
 import System.IO.Unsafe (unsafePerformIO)
 import Prelude hiding (asTypeOf, length)
 
@@ -147,6 +150,35 @@ asTypeOf s s' = typeOf s' `unsafeCast` s
 unsafeCoerce :: SEXP s a -> SEXP s b
 unsafeCoerce = sexp . unsexp
 
+-- | Run a C wrapper that reports R API failures through an @int *failed@
+-- argument. The wrapper must execute the R API call under R_ToplevelExec, so a
+-- failed call returns normally here and is rethrown as an 'RError' instead of
+-- longjmping through Haskell frames.
+callRFallible :: String -> (Ptr CInt -> IO a) -> IO a
+callRFallible what action = alloca $ \failed -> do
+  poke failed 0
+  result <- action failed
+  failed' <- peek failed
+  if failed' == 0
+    then return result
+    else do
+      message <- peekCString =<< currentErrorMessage
+      throwIO $ RError (what ++ ": " ++ message)
+
+-- | Throw an 'RError' for an argument rejected on the Haskell side.
+throwRFailure :: String -> String -> IO a
+throwRFailure what message = throwIO $ RError (what ++ ": " ++ message)
+
+-- | Validate an argument that is passed to an R API call as a C @int@.
+toCInt :: String -> String -> Int -> IO CInt
+toCInt what description n
+  | n < 0 = throwRFailure what ("negative " ++ description)
+  | toInteger n > toInteger (maxBound :: CInt) =
+      throwRFailure what (description ++ " exceeds the supported range")
+  | otherwise = return (fromIntegral n)
+
+foreign import ccall unsafe "R_curErrorBuf" currentErrorMessage :: IO CString
+
 --------------------------------------------------------------------------------
 -- Global variables                                                           --
 --------------------------------------------------------------------------------
@@ -241,10 +273,11 @@ setAttributes s v = csetAttrib (unsexp s) (unsexp v)
 -- attribute of an S3 object.
 setAttribute :: SEXP s a -> SEXP s2 b -> SEXP s3 c -> IO ()
 setAttribute (unsexp -> s) (unsexp -> name) (unsexp -> value) =
-    () <$ csetAttribByName s name value
+    () <$ callRFallible "setAttribute" (\failed ->
+      csetAttribByName s name value failed)
 
 foreign import ccall unsafe "Rinternals.h ATTRIB" cAttrib :: SEXP0 -> IO SEXP0
 foreign import ccall unsafe "Rinternals.h SET_ATTRIB" csetAttrib :: SEXP0 -> SEXP0 -> IO ()
-foreign import ccall "Rinternals.h Rf_setAttrib" csetAttribByName :: SEXP0 -> SEXP0 -> SEXP0 -> IO SEXP0
+foreign import ccall "inline_r_setAttrib" csetAttribByName :: SEXP0 -> SEXP0 -> SEXP0 -> Ptr CInt -> IO SEXP0
 foreign import ccall unsafe "Rinternals.h Rf_getAttrib" cgetAttrib :: SEXP0 -> SEXP0 -> SEXP0
 foreign import ccall unsafe "Rinternals.h Rf_isS4" cisS4 :: SEXP0 -> Int

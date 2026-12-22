@@ -189,6 +189,25 @@ C.include "<stdlib.h>"
 C.include "<stdint.h>"
 C.include "missing_r.h"
 
+foreign import ccall safe "inline_r_allocVector"
+  c_allocVector :: CInt -> CInt -> Ptr CInt -> IO SEXP0
+foreign import ccall safe "inline_r_mkCharCE"
+  c_mkCharCE :: CString -> CInt -> Ptr CInt -> IO SEXP0
+foreign import ccall safe "inline_r_mkCharLenCE"
+  c_mkCharLenCE :: CString -> CInt -> CInt -> Ptr CInt -> IO SEXP0
+foreign import ccall safe "inline_r_findFun"
+  c_findFun :: SEXP0 -> SEXP0 -> Ptr CInt -> IO SEXP0
+foreign import ccall safe "inline_r_protect"
+  c_protect :: SEXP0 -> Ptr CInt -> IO SEXP0
+foreign import ccall safe "inline_r_readVector"
+  c_readVector :: SEXP0 -> CInt -> Ptr CInt -> IO SEXP0
+foreign import ccall safe "inline_r_writeVector"
+  c_writeVector :: SEXP0 -> CInt -> SEXP0 -> Ptr CInt -> IO SEXP0
+foreign import ccall safe "inline_r_writeString"
+  c_writeString :: SEXP0 -> CInt -> SEXP0 -> Ptr CInt -> IO ()
+foreign import ccall safe "inline_r_length"
+  c_length :: SEXP0 -> Ptr CInt -> IO CInt
+
 --------------------------------------------------------------------------------
 -- Lifetime-managed references                                                --
 --------------------------------------------------------------------------------
@@ -294,7 +313,21 @@ promiseValue (unsexp -> s) = somesexp <$> [CU.exp| SEXP { PRVALUE( $(SEXP s) )}|
 
 -- | Length of the vector.
 length :: R.IsVector a => SEXP s a -> IO CInt
-length (unsexp -> s) = [CU.exp| int { LENGTH( $(SEXP s) ) }|]
+length (unsexp -> s) =
+  callRFallible "length" $ \failed -> c_length s failed
+
+-- | Validate a vector index on the Haskell side before passing it to R.
+withVectorIndex :: String
+                -> SEXP s a
+                -> Int
+                -> (CInt -> IO b)
+                -> IO b
+withVectorIndex what sx n k = do
+  n' <- toCInt what "vector index" n
+  len <- callRFallible "length" $ \failed -> c_length (unsexp sx) failed
+  if n' >= len
+    then throwRFailure what "vector index out of range"
+    else k n'
 
 -- | Read True Length vector field.
 trueLength :: R.IsVector a => SEXP s a -> IO CInt
@@ -333,22 +366,25 @@ string (unsexp -> s) = castPtr <$>
   [CU.exp| SEXP* { (SEXP *) STRING_PTR_RO($(SEXP s)) }|]
 
 readVector :: R.IsGenericVector a => SEXP s a -> Int -> IO (SomeSEXP s)
-readVector (unsexp -> s) (fromIntegral -> n) = somesexp <$>
-  [CU.exp| SEXP { VECTOR_ELT( $(SEXP s), $(int n) ) } |]
+readVector sx n = withVectorIndex "readVector" sx n $ \n' ->
+  callRFallible "readVector" $ \failed ->
+    somesexp <$> c_readVector (unsexp sx) n' failed
 
 indexVector :: IsGenericVector a => SEXP s a -> Int -> IO (SomeSEXP s)
 {-# DEPRECATED indexVector "Use readVector instead." #-}
 indexVector = readVector
 
 writeVector :: R.IsGenericVector a => SEXP s a -> Int -> SEXP s b -> IO (SEXP s a)
-writeVector (unsexp -> a) (fromIntegral -> n) (unsexp -> b) = sexp <$>
-  [CU.exp| SEXP { SET_VECTOR_ELT($(SEXP a),$(int n), $(SEXP b)) } |]
+writeVector a n b = withVectorIndex "writeVector" a n $ \n' ->
+  callRFallible "writeVector" $ \failed ->
+    sexp <$> c_writeVector (unsexp a) n' (unsexp b) failed
 
 -- | Set an element of a string vector. This uses @SET_STRING_ELT@ so that R's
 -- write barrier is honored for pointer-valued elements.
 writeString :: SEXP s 'R.String -> Int -> SEXP s 'R.Char -> IO ()
-writeString (unsexp -> a) (fromIntegral -> n) (unsexp -> b) =
-  [CU.exp| void { SET_STRING_ELT($(SEXP a),$(int n), $(SEXP b)) } |]
+writeString a n b = withVectorIndex "writeString" a n $ \n' ->
+  callRFallible "writeString" $ \failed ->
+    c_writeString (unsexp a) n' (unsexp b) failed
 
 -- | Extract the data pointer from a vector.
 --
@@ -389,12 +425,15 @@ mkChar value = sexp <$> [C.exp| SEXP { Rf_mkChar($(char * value)) } |]
 
 -- | Create Character value with specified encoding
 mkCharCE :: CEType -> CString -> IO (SEXP V 'R.Char)
-mkCharCE (cIntFromEnum -> ce) value = sexp <$> 
-  [C.exp| SEXP  { Rf_mkCharCE($(char * value), $(int ce)) } |]
+mkCharCE (cIntFromEnum -> ce) value =
+  callRFallible "mkCharCE" $ \failed ->
+    sexp <$> c_mkCharCE value ce failed
 
 mkCharLenCE :: CEType -> CString -> Int -> IO (SEXP V 'R.Char)
-mkCharLenCE (cIntFromEnum -> ce) value (fromIntegral -> len) = sexp <$>
-  [C.exp| SEXP { Rf_mkCharLenCE($(char * value), $(int len), $(int ce)) } |]
+mkCharLenCE (cIntFromEnum -> ce) value len = do
+  len' <- toCInt "mkCharLenCE" "string length" len
+  callRFallible "mkCharLenCE" $ \failed ->
+    sexp <$> c_mkCharLenCE value len' ce failed
 
 -- | Intern a string @name@ into the symbol table.
 --
@@ -415,8 +454,10 @@ allocList (fromIntegral -> n) = sexp <$> [C.exp| SEXP {Rf_allocList($(int n))} |
 
 -- | Allocate Vector.
 allocVector :: R.IsVector a => SSEXPTYPE a -> Int -> IO (SEXP V a)
-allocVector (cUIntFromSingEnum -> p) (fromIntegral -> n) = sexp <$>
-  [C.exp| SEXP {Rf_allocVector( $(unsigned int p), $(int n)) } |]
+allocVector (cUIntFromSingEnum -> p) n = do
+  n' <- toCInt "allocVector" "vector length" n
+  callRFallible "allocVector" $ \failed ->
+    sexp <$> c_allocVector (fromIntegral p) n' failed
 
 allocVectorProtected :: (R.IsVector a) => SSEXPTYPE a -> Int -> IO (SEXP s a)
 allocVectorProtected ty n = fmap release (protect =<< allocVector ty n)
@@ -448,8 +489,9 @@ printValue (unsexp -> s) =
 -- To avoid unbalancing calls to 'protect' and 'unprotect', do not use these
 -- functions directly but use 'Language.R.withProtected' instead.
 protect :: SEXP s a -> IO (SEXP G a)
-protect (unsexp -> s) = sexp <$> 
-  [CU.exp| SEXP { Rf_protect($(SEXP s)) }|]
+protect (unsexp -> s) =
+  callRFallible "protect" $ \failed ->
+    sexp <$> c_protect s failed
 
 -- | @unprotect n@ unprotects the last @n@ objects that were protected.
 unprotect :: Int -> IO ()
@@ -535,8 +577,9 @@ lang3 (unsexp -> f) (unsexp -> x) (unsexp -> y) = sexp <$>
 
 -- | Find a function by name.
 findFun :: SEXP s a -> SEXP s 'R.Env -> IO (SomeSEXP s)
-findFun (unsexp -> a) (unsexp -> env) = somesexp <$>
-  [CU.exp| SEXP { Rf_findFun($(SEXP a), $(SEXP env)) }|]
+findFun (unsexp -> a) (unsexp -> env) =
+  callRFallible "findFun" $ \failed ->
+    somesexp <$> c_findFun a env failed
 
 -- | Find a variable by name, searching enclosing environments. Returns
 -- 'unboundValue' if the variable is not found. With R >= 4.6 this uses
