@@ -19,6 +19,9 @@
 * Fix `removeInputHandler` leaving `R_InputHandlers` pointing at freed memory:
   it now takes the address of the head pointer, and the event loop reads the
   head fresh from `R_InputHandlers` instead of using a cached snapshot.
+* Fix `parseEval` reading element 0 of an empty expression vector for
+  whitespace, comment-only or empty input. It now checks the vector length and
+  uses `readVector`, returning R's `NULL` when there are no expressions.
 * Add `Language.R.Matcher.genericList` to map a matcher over all elements of
   a generic R list without requiring a length bound.
 * Add matcher helpers to convert atomic R vectors into `Data.Vector.SEXP`

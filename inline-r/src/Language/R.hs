@@ -62,7 +62,6 @@ import Data.ByteString.Char8 as C8 ( pack, unpack )
 import Data.Singletons (sing)
 import Foreign
   ( alloca
-  , castPtr
   , peek
   , poke
   )
@@ -73,6 +72,9 @@ import Prelude
 -- the dependency hierarchy.
 
 -- | Parse and then evaluate expression.
+--
+-- Whitespace, comments and empty input parse successfully into a zero-length
+-- expression vector. Evaluating no expressions yields R's @NULL@.
 parseEval :: ByteString -> IO (SomeSEXP V)
 parseEval txt = useAsCString txt $ \ctxt ->
   R.withProtected (R.mkString ctxt) $ \rtxt ->
@@ -81,10 +83,14 @@ parseEval txt = useAsCString txt $ \ctxt ->
         rc <- fromIntegral <$> peek status
         unless (R.PARSE_OK == toEnum rc) $
           runRegion $ throwRMessage $ "Parse error in: " ++ C8.unpack txt
-        SomeSEXP expr <- peek $ castPtr $ R.unsafeSEXPToVectorPtr exprs
-        runRegion $ do
-          SomeSEXP val <- eval expr
-          return $ SomeSEXP (R.release val)
+        len <- R.length exprs
+        if len == 0
+          then return $ SomeSEXP (R.release nilValue)
+          else do
+            SomeSEXP expr <- R.readVector exprs 0
+            runRegion $ do
+              SomeSEXP val <- eval expr
+              return $ SomeSEXP (R.release val)
 
 -- | Parse file and perform some actions on parsed file.
 --
