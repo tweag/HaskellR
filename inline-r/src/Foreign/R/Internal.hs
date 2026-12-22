@@ -22,10 +22,10 @@ import Foreign.R.Context (SEXP0(..))
 
 import Control.Applicative
 import Control.DeepSeq (NFData(..))
-import Control.Monad.Primitive ( unsafeInlineIO )
 import Data.Singletons (fromSing)
 import Foreign (Ptr, castPtr, Storable(..))
 import Foreign.C
+import System.IO.Unsafe (unsafePerformIO)
 import Prelude hiding (asTypeOf, length)
 
 
@@ -107,7 +107,7 @@ cIntFromEnum = cIntConv . fromEnum
 -- function is pure because the type of an object does not normally change over
 -- the lifetime of the object.
 typeOf :: SEXP s a -> SEXPTYPE
-typeOf s = unsafeInlineIO $ cIntToEnum <$> cTYPEOF (unsexp s)
+typeOf s = unsafePerformIO $ cIntToEnum <$> cTYPEOF (unsexp s)
 
 foreign import ccall unsafe "TYPEOF" cTYPEOF :: SEXP0 -> IO CInt
 

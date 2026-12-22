@@ -22,6 +22,9 @@
 * Fix `parseEval` reading element 0 of an empty expression vector for
   whitespace, comment-only or empty input. It now checks the vector length and
   uses `readVector`, returning R's `NULL` when there are no expressions.
+* Replace `unsafeInlineIO` with `unsafePerformIO` for `hexp`, `typeOf`,
+  vector indexing/conversion helpers and `unsafeWithByteString`, preventing GHC
+  from duplicating effectful R operations such as `R_PreserveObject`.
 * Add `Language.R.Matcher.genericList` to map a matcher over all elements of
   a generic R list without requiring a length bound.
 * Add matcher helpers to convert atomic R vectors into `Data.Vector.SEXP`
