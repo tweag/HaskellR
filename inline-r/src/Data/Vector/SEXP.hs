@@ -294,7 +294,7 @@ import qualified Data.Vector.Fusion.Stream as Stream
 import qualified Data.Vector.Fusion.Stream.Monadic as MStream
 #endif
 
-import Control.Monad.Primitive ( unsafeInlineIO, unsafePrimToPrim )
+import Control.Monad.Primitive ( unsafePrimToPrim )
 import qualified Control.DeepSeq as DeepSeq
 import Data.Word ( Word8 )
 import Foreign ( Storable, Ptr, castPtr, peekElemOff )
@@ -380,7 +380,7 @@ instance (Reifies t (AcquireIO s), SVECTOR ty a) => G.Vector (W t ty) a where
   basicUnsafeSlice (fromIntegral ->i)
      (fromIntegral ->n) (unW -> Vector fp off _len) = W $ Vector fp (off + i) n
   {-# INLINE basicUnsafeIndexM #-}
-  basicUnsafeIndexM v i = return . unsafeInlineIO $
+  basicUnsafeIndexM v i = return . unsafePerformIO $
       withVectorPtr (unW v) $ \p -> peekElemOff p i
   {-# INLINE basicUnsafeCopy #-}
   basicUnsafeCopy mv v =
@@ -422,7 +422,7 @@ fromSEXP s = phony $ \p -> runST $ do
 unsafeFromSEXP :: SVECTOR ty a
                => SEXP s ty
                -> Vector ty a
-unsafeFromSEXP s = unsafeInlineIO $ do
+unsafeFromSEXP s = unsafePerformIO $ do
   sxp <- foreignSEXP s
   l <- R.length s
   return $ Vector sxp 0 (fromIntegral l)
@@ -442,14 +442,14 @@ unsafeToSEXP (Vector fp _ _) = unsafePerformIO $ -- XXX
 
 -- | /O(n)/ Convert a character vector into a 'String'.
 toString :: Vector 'Char Word8 -> String
-toString v = unsafeInlineIO $
+toString v = unsafePerformIO $
   withVectorPtr v $ \p ->
     GHC.peekCStringLen utf8 ( castPtr p
                             , fromIntegral $ vectorLength v)
 
 -- | /O(n)/ Convert a character vector into a strict 'ByteString'.
 toByteString :: Vector 'Char Word8 -> ByteString
-toByteString v = unsafeInlineIO $
+toByteString v = unsafePerformIO $
   withVectorPtr v $ \p ->
     B.packCStringLen ( castPtr p
                      , fromIntegral $ vectorLength v)
@@ -459,7 +459,7 @@ toByteString v = unsafeInlineIO $
 -- reflected in the source vector, thus breaking referencial
 -- transparancy.
 unsafeWithByteString :: DeepSeq.NFData a => Vector 'Char Word8 -> (ByteString -> IO a) -> a
-unsafeWithByteString v f = unsafeInlineIO $
+unsafeWithByteString v f = unsafePerformIO $
   withVectorPtr v $ \p -> do
     x <- B.unsafePackCStringLen (castPtr p
                                 ,fromIntegral $ vectorLength v)

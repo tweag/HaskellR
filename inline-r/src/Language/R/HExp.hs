@@ -54,13 +54,13 @@ import Internal.Error
 import qualified Data.Vector.SEXP as Vector
 
 import Control.Monad (guard, void)
-import Control.Monad.Primitive ( unsafeInlineIO )
 import Data.Int (Int32)
 import Data.Kind (Type)
 import Data.Word (Word8)
 import Data.Complex
 import Data.Maybe (isJust)
 import Data.Type.Equality (TestEquality(..), (:~:)(Refl))
+import System.IO.Unsafe (unsafePerformIO)
 import GHC.Ptr (Ptr(..))
 import Foreign.Storable
 import Foreign (castPtr)
@@ -379,7 +379,7 @@ peekHExp s = do
 -- | A view function projecting a view of 'SEXP' as an algebraic datatype, that
 -- can be analyzed through pattern matching.
 hexp :: SEXP s a -> HExp s a
-hexp = unsafeInlineIO . peekHExp
+hexp = unsafePerformIO . peekHExp
 {-# INLINE hexp #-}
 
 -- | Project the vector out of 'SEXP's.
