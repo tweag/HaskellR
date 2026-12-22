@@ -136,14 +136,16 @@ strings str = withCString str R.mkString
 evalEnv :: MonadR m => SEXP s a -> SEXP s 'R.Env -> m (SomeSEXP (Region m))
 evalEnv (hexp -> Language.R.HExp.Expr _ v) rho = acquireSome =<< do
     io $ alloca $ \p -> do
-      mapM_ (\(SomeSEXP s) -> void $ R.protect s) (Vector.toList v)
-      x <- Prelude.last <$> forM (Vector.toList v) (\(SomeSEXP s) -> do
+      let exprs = Vector.toList v
+      R.withProtectedEach
+        (\(SomeSEXP s) ->
+           return (R.unsafeCoerce (R.release s) :: SEXP V 'R.Any))
+        exprs $
+        Prelude.last <$> forM exprs (\(SomeSEXP s) -> do
           z <- R.tryEvalSilent s (R.release rho) p
           e <- peek p
           when (e /= 0) $ runRegion $ throwR rho
           return z)
-      R.unprotect (Vector.length v)
-      return x
 evalEnv x rho = acquireSome =<< do
     io $ alloca $ \p -> R.withProtected (return (R.release x)) $ \_ -> do
       v <- R.tryEvalSilent x rho p

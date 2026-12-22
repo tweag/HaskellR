@@ -38,6 +38,9 @@
 * Support Haskell callbacks of arbitrary arity: keep the direct per-arity
   trampolines for arities up to 12, and use a generic trampoline passing the
   arguments as an R list for higher arities.
+* Fix protection-stack leaks when expression evaluation or protected vector
+  construction fails with an exception. Elements are now protected with
+  exception-safe helpers so `unprotect` also runs on error paths.
 * Add `Language.R.Matcher.genericList` to map a matcher over all elements of
   a generic R list without requiring a length bound.
 * Add matcher helpers to convert atomic R vectors into `Data.Vector.SEXP`

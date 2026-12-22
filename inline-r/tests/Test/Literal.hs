@@ -1,4 +1,6 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
+{-# LANGUAGE ForeignFunctionInterface #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE OverloadedLists #-}
 {-# LANGUAGE QuasiQuotes #-}
@@ -16,9 +18,16 @@ import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime(..), secondsToDiffTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import qualified Foreign.R as R
+import Foreign (Ptr, peek)
 import H.Prelude
 import Test.Tasty
 import Test.Tasty.HUnit
+
+#include <Rversion.h>
+
+#if defined(R_VERSION) && R_VERSION >= R_Version(3, 1, 0)
+foreign import ccall "&R_PPStackTop" ppStackTop :: Ptr Int
+#endif
 
 tests :: TestTree
 tests = testGroup "UTCTime literal"
@@ -121,6 +130,28 @@ tests = testGroup "UTCTime literal"
         Left e -> assertBool (displayException (e :: SomeException))
                     ("VECTOR_ELT" `isInfixOf` displayException e)
         Right _ -> assertFailure "Expected invalid VECTOR_ELT call to fail"
+  , testCase "evalEnv unprotects expressions on error" $ do
+      stackBefore <- peek ppStackTop
+      result <- (try $ runRegion $ do
+          R.SomeSEXP e <- [r| parse(text="1; stop('boom'); 2") |]
+          _ <- eval e
+          return ()) :: IO (Either SomeException ())
+      stackAfter <- peek ppStackTop
+      case result of
+        Left _ -> return ()
+        Right _ -> assertFailure "Expected expression evaluation to fail"
+      assertEqual "protection stack should be balanced" stackBefore stackAfter
+  , testCase "mkProtectedSEXPVectorIO unprotects on error" $ do
+      stackBefore <- peek ppStackTop
+      result <- (try $ runRegion $ do
+          xs <- mapM (\i -> mkSEXP (fromIntegral i :: Double)) [1..3 :: Int]
+          _ <- io $ mkProtectedSEXPVectorIO (sing :: R.SSEXPTYPE 'R.String) xs
+          return ()) :: IO (Either SomeException ())
+      stackAfter <- peek ppStackTop
+      case result of
+        Left _ -> return ()
+        Right _ -> assertFailure "Expected invalid string element to fail"
+      assertEqual "protection stack should be balanced" stackBefore stackAfter
   , testCase "roundtrip preserves fractional and negative timestamps" $
       mapM_ roundtrip
         ([ posixSecondsToUTCTime 0

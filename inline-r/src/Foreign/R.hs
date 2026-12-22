@@ -156,6 +156,7 @@ module Foreign.R
   , unsafeRelease
   , unsafeReleaseSome
   , withProtected
+  , withProtectedEach
   -- * Deprecated
   , indexVector
   ) where
@@ -169,6 +170,7 @@ import Control.Applicative
 import Control.Exception (bracket, mask_)
 import Control.Monad.Primitive (PrimMonad, unsafePrimToPrim)
 import Data.Complex
+import qualified Data.Foldable as Foldable
 import Data.Int (Int32)
 import Data.IORef (IORef, atomicModifyIORef', newIORef)
 import Foreign (Ptr, castPtr)
@@ -604,3 +606,17 @@ withProtected create f =
       (do { x <- create; _ <- protect x; return x })
       (const $ unprotect 1)
       (f . unsafeRelease)
+
+-- | Protect each item in the container for the duration of the action.
+--
+-- Each item is protected in its own 'withProtected' scope, so the protection
+-- stack is restored even if protecting a later item fails or the action
+-- throws an exception.
+withProtectedEach :: Foldable f
+                  => (a -> IO (SEXP V b))
+                  -> f a
+                  -> IO r
+                  -> IO r
+withProtectedEach acquire xs action = Foldable.foldr step action xs
+  where
+    step x rest = withProtected (acquire x) (\_ -> rest)
