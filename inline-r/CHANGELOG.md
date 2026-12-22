@@ -7,6 +7,7 @@
   `automaticSome` returns a `SomeForeignSEXP`. Access the underlying `SEXP`
   through `withForeignSEXP` / `withSomeForeignSEXP`; this keeps automatically
   managed objects alive for the whole callback.
+* Breaking change: `[rsafe| .. |]` now returns `SomeForeignSEXP`.
 * Export `ForeignSEXP`, `foreignSEXP`, `withForeignSEXP` and `drainReleases`
   from `Foreign.R`.
 * Fix automatic memory management releasing R objects early, and make GHC
@@ -15,6 +16,9 @@
 * Fix escaped vector pointers by replacing `unsafeToPtr` with `withVectorPtr`,
   and use R's `SET_STRING_ELT` / `SET_VECTOR_ELT` for pointer-element vector
   writes and copies to honor the GC write barrier.
+* Fix `removeInputHandler` leaving `R_InputHandlers` pointing at freed memory:
+  it now takes the address of the head pointer, and the event loop reads the
+  head fresh from `R_InputHandlers` instead of using a cached snapshot.
 * Add `Language.R.Matcher.genericList` to map a matcher over all elements of
   a generic R list without requiring a length bound.
 * Add matcher helpers to convert atomic R vectors into `Data.Vector.SEXP`

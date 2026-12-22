@@ -20,7 +20,7 @@ module Language.R.Globals
   , isRInteractive
   , signalHandlersPtr
 #ifndef mingw32_HOST_OS
-  , inputHandlers
+  , inputHandlersPtr
 #endif
   -- * R global constants
   -- $ghci-bug
@@ -113,8 +113,3 @@ emptyEnv = unsafePerformIO $ peek emptyEnvPtr
 -- | The global environment.
 globalEnv :: SEXP G 'R.Env
 globalEnv = unsafePerformIO $ peek globalEnvPtr
-
-#ifndef mingw32_HOST_OS
-inputHandlers :: Ptr R.InputHandler
-inputHandlers = unsafePerformIO $ peek inputHandlersPtr
-#endif
