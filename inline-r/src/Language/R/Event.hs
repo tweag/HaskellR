@@ -46,7 +46,7 @@ import Control.Monad.R.Class
 import Data.Maybe (catMaybes)
 import qualified Foreign.R.EventLoop as R
 import qualified GHC.Event as Event
-import Language.R.Globals (inputHandlers)
+import Language.R.Globals (inputHandlersPtr)
 import Foreign (FunPtr, Ptr, nullPtr, peek)
 import Prelude -- Silence AMP warning.
 
@@ -79,7 +79,8 @@ registerREvents
   -> m ([Event.FdKey], Maybe Event.TimeoutKey)
 registerREvents emgr = io $ do
     tmgr <- Event.getSystemTimerManager
-    fdkeys <- forIH inputHandlers $ \R.InputHandler{..} -> do
+    handlers <- peek inputHandlersPtr
+    fdkeys <- forIH handlers $ \R.InputHandler{..} -> do
       let action _ _ = invokeCallback inputHandlerCallback inputHandlerUserData
       case 0 < inputHandlerActive of
         True ->
@@ -124,10 +125,14 @@ eventLoopSelect =
             | usecs == 0 && gusecs == 0 = 10000
             | usecs == 0 || gusecs == 0 = max usecs gusecs
             | otherwise = min usecs gusecs
-      R.checkActivity eusecs 1 >>=
-        R.runHandlers inputHandlers
+      R.checkActivity eusecs 1 >>= \mask -> do
+        handlers <- peek inputHandlersPtr
+        R.runHandlers handlers mask
 
 -- | Manually trigger processing all pending events. Useful when at an
 -- interactive prompt and no event loop is running.
 refresh :: MonadR m => m ()
-refresh = io $ R.checkActivity 0 1 >>= R.runHandlers inputHandlers
+refresh = io $ do
+    mask <- R.checkActivity 0 1
+    handlers <- peek inputHandlersPtr
+    R.runHandlers handlers mask

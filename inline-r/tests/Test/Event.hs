@@ -4,8 +4,9 @@
 module Test.Event where
 
 #ifndef mingw32_HOST_OS
+import Control.Exception (bracket)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
-import Foreign (FunPtr, Ptr, freeHaskellFunPtr)
+import Foreign (FunPtr, Ptr, freeHaskellFunPtr, nullPtr, peek, poke)
 import qualified Foreign.R.EventLoop as R
 import H.Prelude
 import Language.R.Event
@@ -38,28 +39,45 @@ tests = testGroup "events"
         withReadFd $ \fd -> do
           f <- wrap $ \_ -> return ()
           ref1 <- newIORef (0 :: Int)
-          forIH_ inputHandlers $ \_ -> modifyIORef' ref1 (+1)
-          ih <- R.addInputHandler inputHandlers fd f 0
+          head1 <- peek inputHandlersPtr
+          forIH_ head1 $ \_ -> modifyIORef' ref1 (+1)
+          hd <- peek inputHandlersPtr
+          ih <- R.addInputHandler hd fd f 0
           ref2 <- newIORef 0
-          forIH_ inputHandlers $ \_ -> modifyIORef' ref2 (+1)
+          head2 <- peek inputHandlersPtr
+          forIH_ head2 $ \_ -> modifyIORef' ref2 (+1)
           n1 <- readIORef ref1
           n2 <- readIORef ref2
           n1 @?= n2 - 1
-          (@?= True) =<< R.removeInputHandler inputHandlers ih
+          (@?= True) =<< R.removeInputHandler inputHandlersPtr ih
           freeHaskellFunPtr f
 
     , testCase "removeInputHandler decreases handler count" $ do
         withReadFd $ \fd -> do
           f <- wrap $ \_ -> return ()
-          ih <- R.addInputHandler inputHandlers fd f 0
-          (@?= True) =<< R.removeInputHandler inputHandlers ih
+          hd <- peek inputHandlersPtr
+          ih <- R.addInputHandler hd fd f 0
+          (@?= True) =<< R.removeInputHandler inputHandlersPtr ih
+          freeHaskellFunPtr f
+
+    , testCase "removeInputHandler updates R_InputHandlers when removing head" $ do
+        withReadFd $ \fd -> do
+          f <- wrap $ \_ -> return ()
+          bracket (peek inputHandlersPtr) (poke inputHandlersPtr) $ \_ -> do
+            ih <- R.addInputHandler nullPtr fd f 0
+            (@?= True) =<< R.removeInputHandler inputHandlersPtr ih
+            current <- peek inputHandlersPtr
+            current @?= nullPtr
+            -- Refresh must not dereference the removed head.
+            runRegion $ refresh
           freeHaskellFunPtr f
 
     , testCase "file events (select)" $ do
         withReadFd $ \fd -> do
           ref <- newIORef False
           f <- wrap $ \_ -> writeIORef ref True
-          _ <- R.addInputHandler inputHandlers fd f 0
+          hd <- peek inputHandlersPtr
+          _ <- R.addInputHandler hd fd f 0
           runRegion $ refresh
           (@?= True) =<< readIORef ref
           freeHaskellFunPtr f
@@ -69,7 +87,8 @@ tests = testGroup "events"
         withReadFd $ \fd -> do
           mv <- newEmptyMVar
           f <- wrap $ \_ -> putMVar mv ()
-          _ <- R.addInputHandler inputHandlers fd f 0
+          hd <- peek inputHandlersPtr
+          _ <- R.addInputHandler hd fd f 0
           Just evtmgr <- getSystemEventManager
           runRegion $ void $ registerREvents evtmgr
           Just () <- timeout 1000000 $ takeMVar mv

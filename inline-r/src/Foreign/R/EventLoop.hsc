@@ -22,7 +22,6 @@ module Foreign.R.EventLoop
 import Control.Applicative
 import Foreign (FunPtr, Ptr, Storable(..), castPtr)
 import Foreign.C
-import Foreign.Marshal.Utils (with)
 import System.Posix.Types (Fd(..))
 import Prelude -- Silence AMP warning.
 
@@ -100,9 +99,12 @@ foreign import ccall "addInputHandler" addInputHandler_
   -> CInt
   -> IO (Ptr InputHandler)
 
--- | Create and register a new 'InputHandler'. The given file descriptor should
--- be open in non-blocking read mode. Make sure to dispose of the callback using
--- 'freeHaskellFunPtr' after calling 'removeInputHandler' where appropriate.
+-- | Create and register a new 'InputHandler'. The first argument is the
+-- current head of the handler chain; read it fresh from R's @R_InputHandlers@
+-- global (for example with 'peek' and 'inputHandlers') on every use instead of
+-- caching a snapshot. The given file descriptor should be open in non-blocking
+-- read mode. Make sure to dispose of the callback using 'freeHaskellFunPtr'
+-- after calling 'removeInputHandler' where appropriate.
 addInputHandler
   :: Ptr InputHandler
   -> Fd
@@ -117,13 +119,14 @@ foreign import ccall "removeInputHandler" removeInputHandler_
   -> Ptr InputHandler
   -> IO CInt
 
--- | Remove an input handler from an input handler chain. Returns 'True' if the
--- handler was successfully removed, 'False' otherwise.
-removeInputHandler :: Ptr InputHandler -> Ptr InputHandler -> IO Bool
-removeInputHandler handlers ih =
-    with handlers $ \handlersptr -> do
-      rc <- removeInputHandler_ handlersptr ih
-      case rc of
-        0 -> return $ False
-        1 -> return $ True
-        _ -> error "removeInputHandler: unexpected result."
+-- | Remove an input handler from an input handler chain. The first argument
+-- must be the address of the head pointer (for example the address of R's
+-- @R_InputHandlers@ global), not a copy of the head pointer. Returns 'True' if
+-- the handler was successfully removed, 'False' otherwise.
+removeInputHandler :: Ptr (Ptr InputHandler) -> Ptr InputHandler -> IO Bool
+removeInputHandler handlers ih = do
+    rc <- removeInputHandler_ handlers ih
+    case rc of
+      0 -> return $ False
+      1 -> return $ True
+      _ -> error "removeInputHandler: unexpected result."
