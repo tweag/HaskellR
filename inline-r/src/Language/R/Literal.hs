@@ -44,6 +44,7 @@ import qualified Foreign.R as R
 import qualified Foreign.R.Internal as R (somesexp)
 import           Foreign.R.Type ( IsVector, SSEXPTYPE )
 import           Foreign.R ( SEXP, SomeSEXP(..) )
+import           Foreign.R.Error ( RError(..) )
 import           Internal.Error
 import           {-# SOURCE #-} Language.R.Internal (r1)
 import           Language.R.Globals (nilValue)
@@ -55,11 +56,13 @@ import           Language.R.Internal.FunWrappers.TH
 import Data.Singletons ( Sing, SingI, fromSing, sing )
 
 import Control.DeepSeq ( NFData )
+import Control.Exception ( throwIO )
 import Control.Monad ( void, zipWithM_, (<=<) )
 import Data.Int (Int32)
 import qualified Data.ByteString.Unsafe as B
 import Data.Complex (Complex)
 import Data.Text (Text)
+import qualified Data.Text as Txt
 import qualified Data.Text.Encoding as T
 import Data.Time.Clock (UTCTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
@@ -171,10 +174,13 @@ instance Literal [String] 'R.String where
         map (\(hexp -> Char xs) -> SVector.toString xs) (SVector.toList v)
 
 instance Literal Text 'R.String where
-    mkSEXPIO s =
-        mkSEXPVectorIO sing
-          [ B.unsafeUseAsCStringLen (T.encodeUtf8 s) $
-              uncurry (R.mkCharLenCE R.CE_UTF8) ]
+    mkSEXPIO s
+      | Txt.any (== '\0') s =
+          throwIO $ RError "mkSEXPIO: Text values cannot contain NUL characters."
+      | otherwise =
+          mkSEXPVectorIO sing
+            [ B.unsafeUseAsCStringLen (T.encodeUtf8 s) $
+                uncurry (R.mkCharLenCE R.CE_UTF8) ]
     fromSEXP (hexp -> String v) =
       case SVector.toList v of 
         [hexp -> Char x] -> SVector.unsafeWithByteString x $ \p -> do
