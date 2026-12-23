@@ -19,6 +19,7 @@ import Data.Time.Clock (UTCTime(..), secondsToDiffTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import qualified Foreign.R as R
 import Foreign (Ptr, peek)
+import Foreign.C.Types (CInt)
 import H.Prelude
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -26,7 +27,7 @@ import Test.Tasty.HUnit
 #include <Rversion.h>
 
 #if defined(R_VERSION) && R_VERSION >= R_Version(3, 1, 0)
-foreign import ccall "&R_PPStackTop" ppStackTop :: Ptr Int
+foreign import ccall "&R_PPStackTop" ppStackTop :: Ptr CInt
 #endif
 
 tests :: TestTree
