@@ -86,9 +86,10 @@ tests = testGroup "events"
           ref <- newIORef False
           f <- wrap $ \_ -> writeIORef ref True
           hd <- peek inputHandlersPtr
-          _ <- R.addInputHandler hd fd f 0
+          ih <- R.addInputHandler hd fd f 0
           runRegion $ refresh
           (@?= True) =<< readIORef ref
+          (@?= True) =<< R.removeInputHandler inputHandlersPtr ih
           freeHaskellFunPtr f
     , testCase "file events (poll)" $ do
         (rfd, wfd) <- createPipe
