@@ -93,7 +93,7 @@ tests = testGroup "events"
     , testCase "file events (poll)" $ do
         (rfd, wfd) <- createPipe
         mv <- newEmptyMVar
-        f <- wrap $ \_ -> putMVar mv ()
+        f <- wrap $ \_ -> void $ tryPutMVar mv ()
         hd <- peek inputHandlersPtr
         ih <- R.addInputHandler hd rfd f 0
         fdWrite wfd "x" >>= \_ -> return ()
