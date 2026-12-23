@@ -41,6 +41,9 @@
 * Fix protection-stack leaks when expression evaluation or protected vector
   construction fails with an exception. Elements are now protected with
   exception-safe helpers so `unprotect` also runs on error paths.
+* Reject reinitialization after `finalize` and make R actions fail with a clear
+  `RError` once the interpreter has been finalized. Register R callback
+  finalizers with `onexit = FALSE` so they do not run during `endEmbeddedR`.
 * Add `Language.R.Matcher.genericList` to map a matcher over all elements of
   a generic R list without requiring a length bound.
 * Add matcher helpers to convert atomic R vectors into `Data.Vector.SEXP`

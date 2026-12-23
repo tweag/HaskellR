@@ -46,6 +46,7 @@ import           Data.Maybe (isJust)
 import           Data.Monoid
 import           Data.Default.Class (Default(..))
 import qualified Foreign.R as R
+import qualified Foreign.R.Error as R
 import qualified Foreign.R.Embedded as R
 #ifndef mingw32_HOST_OS
 import qualified Foreign.R.EventLoop as R
@@ -63,6 +64,7 @@ import Control.DeepSeq ( NFData, deepseq )
 import Control.Exception
     ( bracket
     , bracket_
+    , throwIO
     , uninterruptibleMask_
     )
 import Control.Monad.Catch ( MonadCatch, MonadMask, MonadThrow )
@@ -145,7 +147,10 @@ runRegion :: NFData a => (forall s. R s a) -> IO a
 runRegion r = unsafeRunRegion r
 
 unsafeRunRegion :: NFData a => R s a -> IO a
-unsafeRunRegion r =
+unsafeRunRegion r = do
+  state <- peek isRInitializedPtr
+  when (state == 0) rUsedAfterFinalize
+  when (state /= 1) rNotInitialized
   bracket (R.drainReleases >> newIORef 0)
           (\d -> (R.unprotect <=< readIORef) d >> R.drainReleases)
           (\d -> do
@@ -218,6 +223,18 @@ newCArray xs k =
       zipWithM_ (pokeElemOff ptr) [0..] xs
       k ptr
 
+-- | The R interpreter was already finalized and cannot be used again.
+rUsedAfterFinalize :: IO a
+rUsedAfterFinalize =
+  throwIO $ R.RError
+    "The R interpreter has already been finalized and cannot be reused."
+
+-- | An R action was attempted before the interpreter was initialized.
+rNotInitialized :: IO a
+rNotInitialized =
+  throwIO $ R.RError
+    "The R interpreter is not initialized. Call initialize first."
+
 -- | An MVar to make an atomic step of checking whether R is initialized and
 -- initializing it if needed.
 initLock :: MVar ()
@@ -268,12 +285,16 @@ setLimit = do
 -- Set `H_DISABLE_INCREASE_STACK_SIZE` to disable changing rlimit.
 initialize :: Config -> IO ()
 initialize Config{..} = do
+    state <- peek isRInitializedPtr
+    when (state == 0) rUsedAfterFinalize
     shouldSetLimit <- isJust <$> lookupEnv "H_DISABLE_INCREASE_STACK_SIZE"
     unless shouldSetLimit setLimit
-    initialized <- fmap (==1) $ peek isRInitializedPtr
+    let initialized = state == 1
     -- See note [Concurrent initialization]
     unless initialized $ withMVar initLock $ const $ do
-      initialized2 <- fmap (==1) $ peek isRInitializedPtr
+      state2 <- peek isRInitializedPtr
+      when (state2 == 0) rUsedAfterFinalize
+      let initialized2 = state2 == 1
       unless initialized2 $ mdo
         -- Grab addresses of R global variables
         pokeRVariables
