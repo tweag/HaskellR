@@ -12,6 +12,10 @@
 -- that the 'Control.Monad.ST' monad encapsulates side effects: by assigning
 -- a rank-2 type to the only run function for the monad.
 --
+-- The 'R' monad's region type controls resource lifetimes, not OS thread
+-- affinity. R is single-threaded and all R calls must be made on the application
+-- main OS thread that called 'initialize'; this is not checked at runtime.
+--
 -- This module is intended to be imported qualified.
 
 {-# LANGUAGE CPP #-}
@@ -132,7 +136,7 @@ withEmbeddedR config = bracket_ (initialize config) finalize
 -- | Run an R action in the global R instance from the IO monad. This action
 -- provides no static guarantees that the R instance was indeed initialized and
 -- has not yet been finalized. Make sure to call it within the scope of
--- `withEmbeddedR`.
+-- `withEmbeddedR`, on the R main thread.
 --
 -- @runRegion m@ fully evaluates the result of action @m@, to ensure that no
 -- thunks hold onto resources in a way that would extrude the scope of the

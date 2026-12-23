@@ -22,7 +22,7 @@ import qualified Paths_H
 data H = H
   { configFiles :: [FilePath]
   , configInteractive  :: FilePath
-  } deriving (Eq, Data, Typeable, Show)
+  } deriving (Eq, Data, Show)
 
 cmdSpec :: H
 cmdSpec = H

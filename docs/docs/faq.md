@@ -4,6 +4,15 @@ id: faq
 ---
 
 
+#### Can I call R from multiple Haskell threads?
+
+No. R is single-threaded and is not reentrant. The R interpreter must be
+initialized, finalized and called only from the program's main OS thread.
+GHC finalizers in `inline-r` do not call R directly; they enqueue releases.
+If a callback must perform blocking Haskell I/O while R events are serviced,
+use `withEventLoopBusy`: its callback runs on a worker thread but R actions are
+submitted through the supplied executor and run on the R thread.
+
 #### Why do I get a stack limit error when using GHCi or Jupyter and how can I fix it?
 
 R incorporates a stack usage check. This check only works reliably

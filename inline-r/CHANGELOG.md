@@ -19,6 +19,11 @@
 * Fix `removeInputHandler` leaving `R_InputHandlers` pointing at freed memory:
   it now takes the address of the head pointer, and the event loop reads the
   head fresh from `R_InputHandlers` instead of using a cached snapshot.
+* Fix `registerREvents` skipping R input handlers: R does not maintain the
+  `inputHandlerActive` field, so registration now skips handlers without a
+  callback or with a negative fd instead. This restores delivery of R input
+  handler events (for example X11 graphics events) through the GHC event
+  manager.
 * Fix `parseEval` reading element 0 of an empty expression vector for
   whitespace, comment-only or empty input. It now checks the vector length and
   uses `readVector`, returning R's `NULL` when there are no expressions.
@@ -52,6 +57,13 @@
 * `Language.R.Matcher.list` now also accepts generic R lists (@VECSXP@) in
   addition to pairlists.
 * Add an `NFData` instance for `Data.Vector.SEXP.Vector` and `Logical`.
+* Document the R main-thread requirement, finalizer release queue and event-loop
+  model in the README, the embedding documentation and the relevant Haddock
+  comments.
+* Add `withEventLoopBusy` to run a callback in a worker thread while the
+  current R thread pumps R events and executes queued R actions through the
+  supplied executor. This allows ordinary blocking Haskell IO in the callback
+  without blocking R event handling.
 * Replace runtime element-type dispatch in `writeSEXPElement`,
   `copySEXPElements` and `moveSEXPElements` with static `VectorElement`
   instances. Pointer-valued elements use R's setters and no longer go through
