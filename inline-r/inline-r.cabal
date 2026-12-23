@@ -94,6 +94,8 @@ library
     exposed-modules:
       Foreign.R.EventLoop
       Language.R.Event
+    build-depends:
+      stm >=2.4 && <2.6,
   other-modules:
     Control.Monad.R.Class
     Control.Monad.R.Internal

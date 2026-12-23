@@ -525,8 +525,8 @@ pendingReleases = unsafePerformIO $ newIORef []
 enqueueRelease :: SEXP0 -> IO ()
 enqueueRelease s = atomicModifyIORef' pendingReleases $ \ss -> (s : ss, ())
 
--- | Release all objects queued for release. This must be called on a thread
--- that is allowed to call into R.
+-- | Release all objects queued for release. This must be called on the R main
+-- thread and must not run concurrently with any other R call.
 drainReleases :: IO ()
 drainReleases = do
   ss <- atomicModifyIORef' pendingReleases $ \ss -> ([], ss)

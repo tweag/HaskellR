@@ -17,6 +17,33 @@ statistical analysis and machine learning.
 All documentation is available on the
 [HaskellR website](https://tweag.github.io/HaskellR).
 
+## Threading and safety
+
+R is single-threaded. The R interpreter, including every call into its C API,
+must be run on the application's main OS thread — the thread that called
+`initialize`. The `R` monad's region type enforces resource lifetimes, not OS
+thread affinity, and `inline-r` does not check the current thread at runtime.
+Calling R from another thread, or concurrently from several threads, can
+corrupt R's heap or global state.
+
+- `initialize`, `finalize`, all `R`/`MonadR` actions, `runRegion`,
+  `refresh`, `eventLoopSelect` and `drainReleases` must run on the R thread.
+- GHC finalizers never call R directly. They enqueue object releases, which
+  are processed on R entry points or by calling `drainReleases` on the R
+  thread.
+- `withEventLoopBusy` runs a Haskell callback on a worker thread while the R
+  thread pumps events and executes R actions submitted through the executor
+  supplied to the callback. Code on the worker thread must not call R except
+  through that executor.
+- `registerREvents` integrates R input handlers with the GHC event manager,
+  but currently invokes R callbacks on the GHC event-manager thread. It is
+  therefore not a thread-safe substitute for running event processing on the R
+  thread; use `refresh` or `withEventLoopBusy` when callbacks may access R.
+- Interactive GHCi use requires `-fno-ghci-sandbox`; see the FAQ.
+
+See [How the R interpreter is embedded](docs/docs/how-r-interpreter-is-embedded.md)
+for the full threading and event-loop model.
+
 ## Developing HaskellR
 
 This project uses Stack. See the [stack documentation][stack-docs] for
