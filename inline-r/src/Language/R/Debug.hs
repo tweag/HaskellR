@@ -63,7 +63,8 @@ instance ToJSON (SEXP s a) where
         , tp .= go x
         ]
     where
-      vector :: (IsVector a, ToJSON (Vector.ElemRep V a), Storable (Vector.ElemRep V a))
+      vector :: (IsVector a, Vector.VectorElement a (Vector.ElemRep V a),
+                 ToJSON (Vector.ElemRep V a), Storable (Vector.ElemRep V a))
              => Vector.Vector a (Vector.ElemRep V a) -> V.Vector Value
       vector = V.fromList . map toJSON . Vector.toList -- XXX: do not use lists
       -- Encoded locally rather than via a ToJSON instance: aeson >= 2.3.1

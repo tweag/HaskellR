@@ -31,7 +31,6 @@ module Data.Vector.SEXP.Mutable.Internal
 import Control.Memory.Region
 import qualified Foreign.R as R
 
-import Control.Monad (forM_, void)
 import Control.Monad.Primitive (unsafePrimToPrim)
 import Control.Monad.R.Internal
 import Data.Int (Int32)
@@ -41,10 +40,9 @@ import Data.Singletons (fromSing, sing)
 import qualified Data.Vector.Generic.Mutable as G
 import Data.Vector.SEXP.Base
 import Foreign (Storable(..), Ptr, castPtr)
-import Foreign.Marshal.Alloc (alloca)
-import Foreign.Marshal.Array (advancePtr, copyArray, moveArray)
+import Foreign.Marshal.Array (advancePtr)
 import Foreign.R (SEXP)
-import Foreign.R.Type (IsVector, SSEXPTYPE)
+import Foreign.R.Type (SSEXPTYPE)
 import Internal.Error
 
 -- | Mutable R vector. Represented in memory with the same header as 'SEXP'
@@ -117,103 +115,25 @@ unsafeToPtr :: Storable a => MVector s ty a -> Ptr a
 unsafeToPtr (MVector sx off _) =
     castPtr (R.unsafeSEXPToVectorPtr sx) `advancePtr` fromIntegral off
 
--- | Read one element of an R vector. Reads do not need a GC write barrier.
-readSEXPElement :: Storable a => SEXP s ty -> Int -> IO a
-readSEXPElement sx i =
-    peekElemOff (castPtr $ R.unsafeSEXPToVectorPtr sx) i
+-- | Write one element of an R vector. The operation is selected statically
+-- from the vector and element representation types.
+writeSEXPElement :: VectorElement ty a => SEXP s ty -> Int -> a -> IO ()
+writeSEXPElement = writeVectorElement
+{-# INLINE writeSEXPElement #-}
 
--- | Extract a pointer-sized 'Storable' value as an R object pointer.
-elementToSEXP0 :: forall a. Storable a => a -> IO R.SEXP0
-elementToSEXP0 x
-  | sizeOf x /= sizeOf (undefined :: R.SEXP0)
-    || alignment x /= alignment (undefined :: R.SEXP0) =
-      failure "writeSEXPElement"
-              "Cannot write a non-pointer-sized value into a pointer-element vector."
-  | otherwise = alloca $ \(p :: Ptr R.SEXP0) -> do
-      poke (castPtr p :: Ptr a) x
-      peek p
+-- | Copy elements between two R vectors. The operation is selected statically
+-- from the vector and element representation types.
+copySEXPElements :: forall s t ty a. VectorElement ty a
+                 => SEXP s ty -> Int -> SEXP t ty -> Int -> Int -> IO ()
+copySEXPElements = copyVectorElements @ty @a
+{-# INLINE copySEXPElements #-}
 
--- | The R vector types whose elements are pointers and therefore require a GC
--- write barrier when written.
-isPointerElement :: R.SEXPTYPE -> Bool
-isPointerElement R.String  = True
-isPointerElement R.Vector  = True
-isPointerElement R.Expr    = True
-isPointerElement R.WeakRef = True
-isPointerElement _         = False
-
--- | Write one element of an R vector.
---
--- Pointer-valued elements are written through @SET_STRING_ELT@ or
--- @SET_VECTOR_ELT@, so R's generational GC and reference counting observe the
--- new reference. Writing through the raw data pointer bypasses that barrier.
-writeSEXPElement :: forall s ty a. (Storable a, IsVector ty)
-                 => SEXP s ty -> Int -> a -> IO ()
-writeSEXPElement sx i x =
-  case fromSing (sing :: SSEXPTYPE ty) of
-    R.String -> do
-      p <- elementToSEXP0 x
-      R.writeString (R.unsafeCoerce sx) i (R.sexp p)
-    R.Vector -> do
-      p <- elementToSEXP0 x
-      void $ R.writeVector (R.unsafeCoerce sx :: SEXP s 'R.Vector) i
-                            (R.sexp p :: SEXP s 'R.Any)
-    R.Expr -> do
-      p <- elementToSEXP0 x
-      void $ R.writeVector (R.unsafeCoerce sx :: SEXP s 'R.Vector) i
-                            (R.sexp p :: SEXP s 'R.Any)
-    R.WeakRef -> do
-      p <- elementToSEXP0 x
-      void $ R.writeVector (R.unsafeCoerce sx :: SEXP s 'R.Vector) i
-                            (R.sexp p :: SEXP s 'R.Any)
-    _ -> pokeElemOff (castPtr $ R.unsafeSEXPToVectorPtr sx) i x
-
--- | Copy elements between two R vectors.
-copySEXPElements :: forall s t ty a. (Storable a, IsVector ty)
-                 => SEXP s ty  -- ^ Source vector.
-                 -> Int        -- ^ Source offset.
-                 -> SEXP t ty  -- ^ Target vector.
-                 -> Int        -- ^ Target offset.
-                 -> Int        -- ^ Number of elements.
-                 -> IO ()
-copySEXPElements src srcOff dst dstOff n
-  | isPointerElement (fromSing (sing :: SSEXPTYPE ty)) =
-      forM_ [0 .. n - 1] $ \i -> do
-        x <- readSEXPElement src (srcOff + i) :: IO a
-        writeSEXPElement dst (dstOff + i) x
-  | otherwise =
-      copyArray (elementPtr dst `advancePtr` dstOff)
-                (elementPtr src `advancePtr` srcOff)
-                n
-  where
-    elementPtr :: SEXP u ty -> Ptr a
-    elementPtr = castPtr . R.unsafeSEXPToVectorPtr
-
--- | Move elements between two R vectors, handling overlap.
-moveSEXPElements :: forall s t ty a. (Storable a, IsVector ty)
-                 => SEXP s ty  -- ^ Source vector.
-                 -> Int        -- ^ Source offset.
-                 -> SEXP t ty  -- ^ Target vector.
-                 -> Int        -- ^ Target offset.
-                 -> Int        -- ^ Number of elements.
-                 -> IO ()
-moveSEXPElements src srcOff dst dstOff n
-  | isPointerElement (fromSing (sing :: SSEXPTYPE ty)) =
-      forM_ order $ \i -> do
-        x <- readSEXPElement src (srcOff + i) :: IO a
-        writeSEXPElement dst (dstOff + i) x
-  | otherwise =
-      moveArray (elementPtr dst `advancePtr` dstOff)
-                (elementPtr src `advancePtr` srcOff)
-                n
-  where
-    elementPtr :: SEXP u ty -> Ptr a
-    elementPtr = castPtr . R.unsafeSEXPToVectorPtr
-    order
-      | R.unsexp src == R.unsexp dst
-      , dstOff > srcOff
-      , dstOff < srcOff + n = [n - 1, n - 2 .. 0]
-      | otherwise = [0 .. n - 1]
+-- | Move elements between two R vectors, handling overlap. The operation is
+-- selected statically from the vector and element representation types.
+moveSEXPElements :: forall s t ty a. VectorElement ty a
+                 => SEXP s ty -> Int -> SEXP t ty -> Int -> Int -> IO ()
+moveSEXPElements = moveVectorElements @ty @a
+{-# INLINE moveSEXPElements #-}
 
 proxyW :: Monad m => m (W t ty s a) -> proxy t -> m (MVector s ty a)
 proxyW m _ = fmap unW m

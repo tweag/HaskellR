@@ -52,6 +52,10 @@
 * `Language.R.Matcher.list` now also accepts generic R lists (@VECSXP@) in
   addition to pairlists.
 * Add an `NFData` instance for `Data.Vector.SEXP.Vector` and `Logical`.
+* Replace runtime element-type dispatch in `writeSEXPElement`,
+  `copySEXPElements` and `moveSEXPElements` with static `VectorElement`
+  instances. Pointer-valued elements use R's setters and no longer go through
+  size/alignment checks on every write; remove the invalid `WeakRef` handling.
 
 ## 1.0.3 - 2026-12-16
 
