@@ -38,6 +38,7 @@ module Language.R.Literal
 import           Control.Memory.Region
 import           Control.Monad.R.Class
 import qualified Data.Vector.SEXP as SVector
+import Data.Vector.SEXP.Base (VectorElement)
 import qualified Data.Vector.SEXP.Mutable as SMVector
 import qualified Data.Vector.SEXP.Mutable.Internal as SMInternal
 import qualified Foreign.R as R
@@ -117,13 +118,15 @@ dynSEXP (SomeSEXP sx) =
       _ -> return $ SomeSEXP $ R.release sx
 
 {-# NOINLINE mkSEXPVector #-}
-mkSEXPVector :: (Storable (SVector.ElemRep s a), IsVector a)
+mkSEXPVector :: (Storable (SVector.ElemRep s a), IsVector a,
+                 VectorElement a (SVector.ElemRep s a))
              => SSEXPTYPE a
              -> [IO (SVector.ElemRep s a)]
              -> SEXP s a
 mkSEXPVector ty allocators = unsafePerformIO $ mkSEXPVectorIO ty allocators
 
-mkSEXPVectorIO :: (Storable (SVector.ElemRep s a), IsVector a)
+mkSEXPVectorIO :: (Storable (SVector.ElemRep s a), IsVector a,
+                   VectorElement a (SVector.ElemRep s a))
                => SSEXPTYPE a
                -> [IO (SVector.ElemRep s a)]
                -> IO (SEXP s a)
@@ -134,13 +137,13 @@ mkSEXPVectorIO ty allocators =
       return vec
 
 {-# NOINLINE mkProtectedSEXPVector #-}
-mkProtectedSEXPVector :: IsVector b
+mkProtectedSEXPVector :: (IsVector b, VectorElement b (SEXP s a))
                       => SSEXPTYPE b
                       -> [SEXP s a]
                       -> SEXP s b
 mkProtectedSEXPVector ty xs = unsafePerformIO $ mkProtectedSEXPVectorIO ty xs
 
-mkProtectedSEXPVectorIO :: IsVector b
+mkProtectedSEXPVectorIO :: (IsVector b, VectorElement b (SEXP s a))
                         => SSEXPTYPE b
                         -> [SEXP s a]
                         -> IO (SEXP s b)

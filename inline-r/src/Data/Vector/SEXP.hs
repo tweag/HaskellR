@@ -40,6 +40,7 @@ module Data.Vector.SEXP
   , ElemRep
   , VECTOR
   , SVECTOR
+  , VectorElement
   , Data.Vector.SEXP.fromSEXP
   , unsafeFromSEXP
   , Data.Vector.SEXP.toSEXP
