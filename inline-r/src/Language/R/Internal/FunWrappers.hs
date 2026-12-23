@@ -1,7 +1,19 @@
 -- |
 -- Copyright: 2013 (C) Amgen, Inc
 --
--- Helpers for passing functions pointers between Haskell and R.
+-- Helpers for passing function pointers between Haskell and R.
+--
+-- Haskell functions spliced into R are called through C callback trampolines.
+-- 'safeWrapper' catches Haskell exceptions at the Haskell/C boundary and records
+-- them for the trampoline, which raises the error after the Haskell callback
+-- returns. 'wrapperArity' determines the number of R arguments the callback
+-- expects.
+--
+-- See
+-- <https://github.com/tweag/HaskellR/blob/master/inline-r/tests/Test/FunPtr.hs Test.FunPtr.hs>
+-- for callback arity and exception tests, and
+-- <https://github.com/tweag/HaskellR/blob/master/inline-r/tests/test-qq.hs test-qq.hs>
+-- for examples of calling Haskell functions from R.
 
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE ForeignFunctionInterface #-}
@@ -29,7 +41,8 @@ handleCallbackException e = withCString (show e) setCallbackError
 -- | Wrap a callback so exceptions raised anywhere in its application are
 -- caught at the Haskell/C boundary. The handler sets an error flag in C and
 -- returns a harmless SEXP; the C trampoline then raises the R error after the
--- Haskell callback has returned.
+-- Haskell callback has returned. This prevents exceptions from escaping through
+-- R's C stack and longjmping through Haskell frames.
 class SafeWrapper a where
   safeWrapper :: a -> a
 
@@ -40,6 +53,9 @@ instance SafeWrapper b => SafeWrapper (SEXP0 -> b) where
   safeWrapper f x = safeWrapper (f x)
 
 -- | Number of R arguments accepted by a wrapped Haskell callback.
+--
+-- The callback wrapper uses this to generate the correct R function signature,
+-- so R rejects calls with a wrong number of arguments before invoking Haskell.
 class WrapperArity a where
   wrapperArity :: proxy a -> Int
 

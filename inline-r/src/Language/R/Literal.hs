@@ -1,7 +1,21 @@
 -- |
 -- Copyright: 2013 (C) Amgen, Inc
 --
-
+-- Conversion between Haskell values and R @SEXP@ values.
+--
+-- Function-valued 'Literal' instances allow Haskell functions to be spliced
+-- into R code. The function must be lifted to the 'R' monad and its arguments
+-- and result must themselves have 'Literal' instances; the callback is invoked
+-- by R on the R thread. Haskell exceptions raised by the callback are turned
+-- into R errors, and the callback checks the number of arguments supplied by R.
+--
+-- See
+-- <https://github.com/tweag/HaskellR/blob/master/inline-r/tests/test-qq.hs test-qq.hs>
+-- for examples of calling Haskell functions from R, and
+-- <https://github.com/tweag/HaskellR/blob/master/inline-r/tests/Test/FunPtr.hs Test/FunPtr.hs>
+-- for callback arity and error-handling tests.
+--
+-- @since 1.1.0
 {-# Language ConstraintKinds #-}
 {-# Language DefaultSignatures #-}
 {-# Language DataKinds #-}
@@ -77,6 +91,12 @@ import GHC.IO.Encoding.UTF8
 import System.IO.Unsafe ( unsafePerformIO )
 
 -- | Values that can be converted to 'SEXP'.
+--
+-- Instances are provided for atomic R types, vectors, common Haskell types,
+-- and for Haskell functions of type @a -> ... -> R s b@, which are represented
+-- in R as callback objects ('R.ExtPtr'). A spliced function may be called from
+-- R with arguments converted through their 'Literal' instances; its result is
+-- converted back to an R value. The callback must run on the R thread.
 class SingI ty => Literal a ty | a -> ty where
     -- | Internal function for converting a literal to a 'SEXP' value. You
     -- probably want to be using 'mkSEXP' instead.
@@ -314,6 +334,10 @@ instance (NFData c, Literal a a0, Literal b b0, Literal c c0)
     fromSEXP = unimplemented "Literal (a -> b -> IO c) fromSEXP"
 
 -- | A class for functions that can be converted to functions on SEXPs.
+--
+-- This is the implementation behind the 'R.ExtPtr' function instances of
+-- 'Literal'. Function arguments are decoded from the R values passed by the
+-- callback trampoline, and the final result is encoded as an R value.
 class (SafeWrapper b, WrapperArity b) => HFunWrap a b | a -> b where
     hFunWrap :: a -> b
 
@@ -328,6 +352,9 @@ instance (Literal a la, HFunWrap b wb)
 -- The R wrapper passes all arguments as one R list; the function's type
 -- determines how many elements are consumed and the base case rejects any
 -- left-over arguments.
+--
+-- Functions with up to twelve arguments use direct per-arity wrappers; higher
+-- arities use this list-based trampoline.
 class HFunList a where
     hFunList :: a -> [R.SEXP0] -> IO R.SEXP0
 
@@ -354,6 +381,11 @@ foreign import ccall "missing_r.h inline_r_funPtrToSEXP" funPtrToSEXP
 foreign import ccall "missing_r.h inline_r_funPtrToSEXPList" funPtrToSEXPList
     :: FunPtr a -> Ptr CInt -> IO (SEXP s 'R.ExtPtr)
 
+-- | Wrap a Haskell function as an R callback object.
+--
+-- The first argument supplies the C wrapper function pointer for the callback's
+-- arity. This is used by the function-valued 'Literal' instances; users should
+-- normally splice a function into a quasiquote rather than call this directly.
 funToSEXP :: forall a b s. HFunWrap a b
           => (b -> IO (FunPtr b))
           -> a

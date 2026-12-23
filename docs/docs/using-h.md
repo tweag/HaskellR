@@ -127,6 +127,10 @@ Some interactive examples of using H are located in the folders:
 * `examples/nls`
 * `examples/nls2`
 
+The [examples in the test suite](tests-as-examples.html) page links to more
+worked examples for R/Haskell interoperability, callbacks, vectors and memory
+management.
+
 The following commands can be used to run these examples:
 
     $ cd examples/<example-name>

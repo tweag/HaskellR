@@ -50,5 +50,7 @@
   items:
   - id: inline-r-with-IHaskell
     title: Using inline-r with IHaskell
+  - id: tests-as-examples
+    title: Examples in the test suite
   - id: faq
     title: The HaskellR FAQ
