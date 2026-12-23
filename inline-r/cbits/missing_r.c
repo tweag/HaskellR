@@ -42,6 +42,10 @@ static void freeHsSEXP(SEXP extPtr)
 }
 
 
+// States: 2 = never initialized, 1 = initialized, 0 = finalized. A finalized
+// interpreter cannot be reinitialized, and R calls are rejected after
+// finalization.
+//
 // XXX Initializing isRInitialized to 0 here causes GHCi to fail with
 // a linking error in Windows x64. But initializing to 2 poses no
 // problem!
@@ -457,7 +461,7 @@ static SEXP inline_r_make_function(DL_FUNC pf, int arity)
 
 	hsPtr = PROTECT(R_MakeExternalPtr(pf, R_NilValue, R_NilValue));
 	nprotect++;
-	R_RegisterCFinalizerEx(hsPtr, freeHsSEXP, TRUE);
+	R_RegisterCFinalizerEx(hsPtr, freeHsSEXP, FALSE);
 
 	trampPtr = PROTECT(R_MakeExternalPtr(trampoline, nativesym, R_NilValue));
 	nprotect++;
@@ -524,7 +528,7 @@ static SEXP inline_r_make_list_function(DL_FUNC pf)
 
 	hsPtr = PROTECT(R_MakeExternalPtr(pf, R_NilValue, R_NilValue));
 	nprotect++;
-	R_RegisterCFinalizerEx(hsPtr, freeHsSEXP, TRUE);
+	R_RegisterCFinalizerEx(hsPtr, freeHsSEXP, FALSE);
 
 	trampPtr = PROTECT(R_MakeExternalPtr((DL_FUNC) inline_r_trampoline_list,
 	                                    nativesym, R_NilValue));
