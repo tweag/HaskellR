@@ -131,6 +131,7 @@ tests = testGroup "UTCTime literal"
         Left e -> assertBool (displayException (e :: SomeException))
                     ("VECTOR_ELT" `isInfixOf` displayException e)
         Right _ -> assertFailure "Expected invalid VECTOR_ELT call to fail"
+#if defined(R_VERSION) && R_VERSION >= R_Version(3, 1, 0)
   , testCase "evalEnv unprotects expressions on error" $ do
       stackBefore <- peek ppStackTop
       result <- (try $ runRegion $ do
@@ -153,6 +154,7 @@ tests = testGroup "UTCTime literal"
         Left _ -> return ()
         Right _ -> assertFailure "Expected invalid string element to fail"
       assertEqual "protection stack should be balanced" stackBefore stackAfter
+#endif
   , testCase "roundtrip preserves fractional and negative timestamps" $
       mapM_ roundtrip
         ([ posixSecondsToUTCTime 0
