@@ -58,7 +58,7 @@ import Data.Singletons ( Sing, SingI, fromSing, sing )
 
 import Control.DeepSeq ( NFData )
 import Control.Exception ( throwIO )
-import Control.Monad ( void, zipWithM_, (<=<) )
+import Control.Monad ( zipWithM_, (<=<) )
 import Data.Int (Int32)
 import qualified Data.ByteString.Unsafe as B
 import Data.Complex (Complex)
@@ -144,13 +144,11 @@ mkProtectedSEXPVectorIO :: IsVector b
                         => SSEXPTYPE b
                         -> [SEXP s a]
                         -> IO (SEXP s b)
-mkProtectedSEXPVectorIO ty xs = do
-    mapM_ (void . R.protect) xs
-    z <- R.withProtected (R.allocVector ty $ length xs) $ \vec -> do
-           zipWithM_ (\i x -> SMInternal.writeSEXPElement vec i x) [0..] xs
-           return vec
-    R.unprotect (length xs)
-    return z
+mkProtectedSEXPVectorIO ty xs =
+    R.withProtectedEach (return . R.release) xs $
+      R.withProtected (R.allocVector ty $ length xs) $ \vec -> do
+        zipWithM_ (\i x -> SMInternal.writeSEXPElement vec i x) [0..] xs
+        return vec
 
 instance Literal [R.Logical] 'R.Logical where
     mkSEXPIO = mkSEXPVectorIO sing . map return
