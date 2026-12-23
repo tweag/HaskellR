@@ -28,7 +28,11 @@ import           Foreign.R.Error
 import           Internal.Error
 import           Language.R (eval)
 import           Language.R.Globals (nilValue, globalEnv)
-import           Language.R.GC (automaticSome)
+import           Language.R.GC
+                   ( SomeForeignSEXP(..)
+                   , automaticSome
+                   , withSomeForeignSEXP
+                   )
 import           Language.R.Instance
 import           Language.R.Literal (mkSEXPIO)
 
@@ -37,9 +41,11 @@ import Language.Haskell.TH.Quote
 import qualified Language.Haskell.TH.Syntax as TH
 import qualified Language.Haskell.TH.Lib as TH
 
+import Control.Concurrent.MVar (MVar, modifyMVar, newMVar)
 import Control.Exception (throwIO)
 import Control.Monad (unless)
 import Control.Monad.IO.Class (liftIO)
+import qualified Data.Map.Strict as Map
 import Data.List (intercalate)
 import Foreign (alloca, peek)
 import Foreign.C.String (withCString)
@@ -89,6 +95,31 @@ parse txt = do
               unless (R.PARSE_OK == toEnum rc) $
                 throwIO . RError $ "Parse error in: " ++ txt
               return exprs
+
+-- | Cache parsed runtime closures. The cache is a top-level CAF, so the
+-- closure for a quasi-quotation is parsed and preserved once regardless of
+-- optimization level. This also avoids preserving a fresh object for every
+-- evaluation of the generated code at @-O0@ and in GHCi.
+closureCache :: MVar (Map.Map String SomeForeignSEXP)
+closureCache = unsafePerformIO $ newMVar Map.empty
+{-# NOINLINE closureCache #-}
+
+-- | Return the closure for a quasiquotation, parsing and evaluating it on
+-- first use.
+memoizedClosure :: String -> IO SomeForeignSEXP
+memoizedClosure closure = modifyMVar closureCache $ \cache ->
+    case Map.lookup closure cache of
+      Just clos -> return (cache, clos)
+      Nothing -> do
+        clos <- parseClosure closure
+        return (Map.insert closure clos cache, clos)
+
+parseClosure :: String -> IO SomeForeignSEXP
+parseClosure closure = do
+  exprs <- parse closure
+  SomeSEXP e <- R.readVector exprs 0
+  SomeSEXP clos <- R.eval e (R.release globalEnv)
+  SomeForeignSEXP <$> R.foreignSEXP clos
 
 antiSuffix :: String
 antiSuffix = "_hs"
@@ -172,16 +203,9 @@ expQQ input = do
     -- Abstract over antis using fresh vars, to avoid captures with names bound
     -- internally (such as 'f' below).
     x <- (\body -> foldl TH.appE body args) $ TH.lamE (map TH.varP vars)
-      [| -- Memoize the runtime parsing of the generated closure (provided the
-         -- compiler notices that it can let-float to top-level).
-         let sx = unsafePerformIO $ do
-                    exprs <- parse closure
-                    SomeSEXP e <- R.readVector exprs 0
-                    clos <- R.eval e (R.release globalEnv)
-                    R.unSomeSEXP clos R.preserveObject
-                    return clos
-         in io $ case sx of
-           SomeSEXP f ->
+      [| io $ do
+           sx <- memoizedClosure $(TH.litE (TH.stringL closure))
+           withSomeForeignSEXP sx $ \f ->
              R.lcons f =<<
                $(foldr (\x xs -> [| R.withProtected $xs $ \cdr -> do
                                         car <- mkSEXPIO $(TH.varE x)
