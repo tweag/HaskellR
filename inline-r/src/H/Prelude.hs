@@ -28,7 +28,7 @@ import           Language.R.HExp
 -- Reexported modules.
 import           Language.R hiding (SEXPTYPE(..))
 #ifndef mingw32_HOST_OS
-import           Language.R.Event (refresh)
+import           Language.R.Event (refresh, withEventLoopBusy)
 #endif
 import           Language.R.Globals
 import           Language.R.Instance

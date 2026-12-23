@@ -22,9 +22,13 @@ These monads ensure that:
 
  1. the R interpreter is initialized;
  1. resources managed by the R interpreter do not extrude its
-    lifetime;
- 1. constraints concerning on which system thread the R interpreter
-    can run are respected.
+    lifetime.
+
+They do **not** enforce which OS thread runs the code. R is
+single-threaded, and every operation that calls into R must run on the R
+main thread (the thread that called `initialize`); see
+[How the R interpreter is embedded](how-r-interpreter-is-embedded.html)
+for the full threading model.
 
 There are two instances of `MonadR`: `IO` and `R`. Which instance one
 uses depends on the context: the `IO` monad in an interactive session,
@@ -40,7 +44,6 @@ run `R` computations in the `IO` monad:
 withEmbeddedR :: Config -> IO a -> IO a
 runRegion     :: (forall s . R s a) -> IO a
 io            :: IO a -> R s a
-unsafeRToIO   :: R s a -> IO a
 ~~~
 
 The `IO` monad is used in interactive sessions as a mere convenience.

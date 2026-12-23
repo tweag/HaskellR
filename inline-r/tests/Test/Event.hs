@@ -1,13 +1,19 @@
 -- | Tests for "Language.R.Event".
 
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE QuasiQuotes #-}
 module Test.Event where
 
 #ifndef mingw32_HOST_OS
-import Control.Exception (bracket)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar, tryPutMVar)
+import Control.Exception (bracket, try)
+import Control.Monad (forM_, void)
+import Data.Int (Int32)
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
+import Data.List (isInfixOf)
 import Foreign (FunPtr, Ptr, freeHaskellFunPtr, nullPtr, peek, poke)
 import qualified Foreign.R.EventLoop as R
+import qualified GHC.Event as Event
 import H.Prelude
 import Language.R.Event
 import System.IO (hClose, hPutStrLn)
@@ -16,10 +22,13 @@ import System.Posix.IO
   ( OpenMode(..)
   , OpenFileFlags(..)
   , closeFd
+  , createPipe
   , defaultFileFlags
+  , fdWrite
   , openFd
   )
 import System.Posix.Types (Fd)
+import System.Timeout (timeout)
 #endif
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -81,19 +90,57 @@ tests = testGroup "events"
           runRegion $ refresh
           (@?= True) =<< readIORef ref
           freeHaskellFunPtr f
--- XXX GHC bug: https://ghc.haskell.org/trac/ghc/ticket/10736
-{-
     , testCase "file events (poll)" $ do
-        withReadFd $ \fd -> do
-          mv <- newEmptyMVar
-          f <- wrap $ \_ -> putMVar mv ()
-          hd <- peek inputHandlersPtr
-          _ <- R.addInputHandler hd fd f 0
-          Just evtmgr <- getSystemEventManager
-          runRegion $ void $ registerREvents evtmgr
+        (rfd, wfd) <- createPipe
+        mv <- newEmptyMVar
+        f <- wrap $ \_ -> putMVar mv ()
+        hd <- peek inputHandlersPtr
+        ih <- R.addInputHandler hd rfd f 0
+        fdWrite wfd "x" >>= \_ -> return ()
+        Just evtmgr <- Event.getSystemEventManager
+        runRegion $ do
+          (fdKeys, mbTimeout) <- registerREvents evtmgr
+          io $ do
+            Just () <- timeout 1000000 $ takeMVar mv
+            mapM_ (Event.unregisterFd evtmgr) fdKeys
+            forM_ mbTimeout $ \tkey -> do
+              tmgr <- Event.getSystemTimerManager
+              Event.unregisterTimeout tmgr tkey
+        (@?= True) =<< R.removeInputHandler inputHandlersPtr ih
+        freeHaskellFunPtr f
+        closeFd rfd
+        closeFd wfd
+    , testCase "withEventLoopBusy runs R actions" $ do
+        result <- withEventLoopBusy $ \exec -> do
+          a <- exec (fmap fromSomeSEXP [r| as.integer(1 + 1) |])
+          b <- exec (fmap fromSomeSEXP [r| as.integer(2 * 3) |])
+          return (a + b :: Int32)
+        result @?= (8 :: Int32)
+    , testCase "withEventLoopBusy propagates R errors" $ do
+        result <- try
+          (withEventLoopBusy $ \exec -> do
+             _ <- exec (void [r| stop("boom") |])
+             return (0 :: Int32))
+          :: IO (Either RError Int32)
+        case result of
+          Left err -> assertBool "expected the R error message" ("boom" `isInfixOf` show err)
+          Right _ -> assertFailure "Expected RError from R action"
+    , testCase "withEventLoopBusy pumps R events" $ do
+        (rfd, wfd) <- createPipe
+        mv <- newEmptyMVar
+        f <- wrap $ \_ -> void $ tryPutMVar mv ()
+        hd <- peek inputHandlersPtr
+        ih <- R.addInputHandler hd rfd f 0
+        fdWrite wfd "x" >>= \_ -> return ()
+        result <- withEventLoopBusy $ \exec -> do
           Just () <- timeout 1000000 $ takeMVar mv
-          freeHaskellFunPtr f
--}
+          x <- exec (fmap fromSomeSEXP [r| as.integer(1 + 1) |])
+          return (x :: Int32)
+        result @?= (2 :: Int32)
+        (@?= True) =<< R.removeInputHandler inputHandlersPtr ih
+        freeHaskellFunPtr f
+        closeFd rfd
+        closeFd wfd
     ]
   where
     withReadFd :: (Fd -> IO ()) -> IO ()
