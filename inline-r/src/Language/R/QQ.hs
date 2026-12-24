@@ -1,7 +1,27 @@
 -- |
 -- Copyright: (C) 2013 Amgen, Inc.
 --
-
+-- Quasiquoters for embedding R code in Haskell source. The generated R code can
+-- refer to Haskell variables and functions in scope by suffixing their names
+-- with @_hs@; see "Language.R.Literal" for the conversion rules.
+--
+-- == Calling Haskell functions from R
+--
+-- A Haskell function lifted to the 'R' monad can be spliced into an R
+-- quasiquote and called by R just like an R function:
+--
+-- @
+-- let f x = return (x + 1) :: R s Double
+-- in [r| mapply(f_hs, 2) |]
+-- @
+--
+-- The same mechanism supports recursive Haskell functions and passing Haskell
+-- closures to R higher-order functions. More examples are in the
+-- <https://github.com/tweag/HaskellR/blob/master/inline-r/tests/test-qq.hs test-qq test suite>;
+-- callback arity and exception handling are covered by
+-- <https://github.com/tweag/HaskellR/blob/master/inline-r/tests/Test/FunPtr.hs Test.FunPtr>.
+--
+-- @since 1.1.0
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE LambdaCase #-}
@@ -55,6 +75,11 @@ import System.Exit
 -------------------------------------------------------------------------------
 
 -- | An R value, expressed as an R expression, in R's syntax.
+--
+-- Symbols ending in @_hs@ are treated as antiquotations: they are replaced by
+-- values spliced from the surrounding Haskell scope. The spliced values must
+-- have a 'Language.R.Literal.Literal' instance (see "Language.R.Literal"); functions of type
+-- @a -> ... -> R s b@ can be spliced and subsequently called from R.
 r :: QuasiQuoter
 r = QuasiQuoter
     { quoteExp = \txt -> [| eval =<< $(expQQ txt) |]
