@@ -121,7 +121,7 @@ library
     template-haskell >=2.8 && <2.25,
     temporary >=1.2 && <1.4,
     text >=0.11 && <2.2,
-    time >=1.4 && <1.15,
+    time >=1.4 && <1.16,
     vector >=0.10 && <0.14,
   if impl(ghc <9)
     build-depends:
