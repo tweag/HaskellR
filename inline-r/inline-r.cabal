@@ -169,7 +169,7 @@ test-suite tests
     tasty-quickcheck >=0.4.1 && <0.12,
     temporary >=1.2 && <1.4,
     text >=0.11 && <2.2,
-    time >=1.4 && <1.15,
+    time >=1.4 && <1.16,
     vector >=0.12.3.1 && <0.14,
   if !os(windows)
     build-depends: unix >=2.5 && <2.9,
