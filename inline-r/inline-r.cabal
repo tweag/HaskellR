@@ -13,8 +13,10 @@ description:
   <http://www.stackage.org/package/inline-r>.
 homepage: https://tweag.github.io/HaskellR
 
-extra-source-files:
+extra-doc-files:
   CHANGELOG.md
+
+extra-source-files:
   cbits/missing_r.h
   tests/shootout/binarytrees.R
   tests/shootout/fasta.R
