@@ -1,7 +1,6 @@
 # Change Log
 
-
-## Unreleased
+## 1.1.0 - 2026-12-24
 
 * Breaking change: `Language.R.GC.automatic` now returns a `ForeignSEXP` and
   `automaticSome` returns a `SomeForeignSEXP`. Access the underlying `SEXP`
